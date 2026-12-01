@@ -1,0 +1,6 @@
+name = "mashwar-plus"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+APP_NAME = "مشوار بلس"
