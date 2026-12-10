@@ -27,7 +27,8 @@ for (const key of required) {
 const apiId = Number(process.env.TG_API_ID);
 if (!Number.isSafeInteger(apiId) || apiId <= 0) throw new Error("TG_API_ID must be a positive integer");
 
-const supabaseUrl = process.env.SUPABASE_URL.replace(/\/+$/, "");
+const configuredSupabaseUrl = new URL(process.env.SUPABASE_URL);
+const supabaseUrl = `${configuredSupabaseUrl.protocol}//${configuredSupabaseUrl.host}`;
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const refreshMs = Math.max(30_000, Number(process.env.SOURCE_REFRESH_MS || 60_000));
 const maxChars = Math.max(500, Math.min(20_000, Number(process.env.MAX_MESSAGE_CHARS || 10_000)));
