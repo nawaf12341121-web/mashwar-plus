@@ -1,13 +1,13 @@
 import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
-import { writeFile, chmod } from "node:fs/promises";
+import { readFile, writeFile, chmod } from "node:fs/promises";
 import { TelegramClient } from "teleproto";
 import { StringSession } from "teleproto/sessions";
 
 const apiId = Number(process.env.TG_API_ID);
 const apiHash = process.env.TG_API_HASH;
 if (!Number.isSafeInteger(apiId) || apiId <= 0 || !apiHash) {
-  throw new Error("Set TG_API_ID and TG_API_HASH in your local environment first.");
+  throw new Error("Set TG_API_ID and TG_API_HASH in your local .env file first.");
 }
 
 const rl = createInterface({ input: stdin, output: stdout });
@@ -24,9 +24,21 @@ try {
   const session = client.session.save();
   if (!session) throw new Error("Telegram did not return a session string.");
 
+  // Keep the session local and ignored by Git; never print it.
   await writeFile(".session", session + "\n", { encoding: "utf8", mode: 0o600 });
   await chmod(".session", 0o600);
-  console.log("Session saved locally to madar-collector/.session. Do not share it or commit it.");
+
+  // Also update the local ignored .env so the normal start command can use it.
+  let env = await readFile(".env", "utf8");
+  if (/^TG_SESSION=.*$/m.test(env)) {
+    env = env.replace(/^TG_SESSION=.*$/m, () => "TG_SESSION=" + session);
+  } else {
+    env = env.replace(/\s*$/, "") + "\nTG_SESSION=" + session + "\n";
+  }
+  await writeFile(".env", env, { encoding: "utf8", mode: 0o600 });
+  await chmod(".env", 0o600);
+
+  console.log("Telegram session saved locally to .session and .env. Do not share or commit either file.");
 } finally {
   rl.close();
   await client.disconnect().catch(() => {});
