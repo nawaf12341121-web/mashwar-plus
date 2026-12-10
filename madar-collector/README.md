@@ -1,16 +1,21 @@
 # Madar Collector
 
-A separate, read-only MTProto process for collecting messages from explicitly approved Telegram groups into the existing Mashwar Plus Supabase tables.
+A separate read-only MTProto process for collecting new text messages from public Telegram supergroups that the Madar user account has already joined.
 
-## Safety and scope
+## What it does
 
-- Uses the separate Telegram account **Madar** only.
-- Never sends messages, joins groups, or replies.
-- Reads only chats whose rows in `public.sources` have both `is_enabled = true` and `permission_status = 'approved'`.
-- Stores text messages in `public.incoming_messages` with `classification = 'pending'`; it does not decide that a message is a real trip.
+- Uses the separate Telegram account **Madar**.
+- Discovers public supergroups already present in the account's Telegram dialogs (up to 500 per sync).
+- Adds discovered public supergroups to `public.sources` without duplicating existing source rows.
+- Does not join groups, send messages, or reply.
+- Ignores private chats, direct messages, and broadcast channels.
+- Stores incoming text messages from enabled sources in `public.incoming_messages` with `classification = 'pending'` and `processing_status = 'received'`.
 - Uses the existing unique key `(telegram_chat_id, telegram_message_id)` to ignore duplicates.
-- Does not change the Cloudflare Worker or any existing database schema.
-- Uses the Supabase service-role key only on the server. Never put it in a browser or Git.
+- Keeps the Supabase service-role key server-side only.
+
+## Important current limitation
+
+This process is the collection stage only. It does **not yet** classify a message as a confirmed trip, create a row in `trips`, match captains, or deliver a notification through the Mashwar Plus bot. Those are separate downstream steps and must be implemented and tested before the product can be described as fully automated.
 
 ## Railway setup
 
@@ -29,21 +34,4 @@ Optional:
 
 The start command is `npm start`. The service exposes `GET /health`.
 
-## Generate the Madar session locally
-
-On a trusted computer with Node.js 20+:
-
-1. Open a terminal inside this folder.
-2. Set `TG_API_ID` and `TG_API_HASH` in the local shell environment.
-3. Run `npm install`.
-4. Run `npm run session:generate` and complete the Telegram prompts for **Madar**.
-5. The script writes the session to the ignored local file `.session`; it does not print the session.
-6. Copy the contents of `.session` directly into Railway's `TG_SESSION` variable. Never send it in chat or commit it.
-
-Do not use the main Telegram account's API credentials or session.
-
-## Enable a source
-
-A group is collected only after its row in `public.sources` has the exact Telegram chat ID, `permission_status = 'approved'`, and `is_enabled = true`. Keep unapproved or unverified groups disabled. The collector refreshes this allowlist every minute.
-
-The current collector stores candidate messages as pending. Classification, trip extraction, and captain matching remain separate processing stages.
+Never commit `.env` or `.session`, and never put the Supabase service-role key in a browser or public client.
