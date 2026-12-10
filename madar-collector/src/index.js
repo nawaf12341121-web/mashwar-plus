@@ -36,8 +36,8 @@ async function supabase(path, options = {}) {
   const response = await fetch(`${supabaseUrl}/rest/v1/${path}`, {
     ...options,
     headers: {
+      // Supabase sb_secret_* keys are API keys, not JWTs: send apikey only.
       apikey: serviceKey,
-      authorization: `Bearer ${serviceKey}`,
       "content-type": "application/json",
       ...(options.headers || {})
     }
