@@ -67,6 +67,33 @@ async function supabase(path, options = {}) {
   return response.status === 204 ? null : response.json().catch(() => null);
 }
 
+async function discoverPublicGroups() {
+  const dialogs = await client.getDialogs({ limit: 500 });
+  let discovered = 0;
+  for (const dialog of dialogs || []) {
+    const entity = dialog.entity;
+    // Only public supergroups: do not import private chats, DMs, or broadcast channels.
+    if (!entity || entity.megagroup !== true || !entity.username) continue;
+    const chatId = String(dialog.id ?? "");
+    if (!chatId) continue;
+    await supabase("sources?on_conflict=telegram_chat_id", {
+      method: "POST",
+      headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
+      body: JSON.stringify([{
+        source_name: dialog.title || entity.title || entity.username,
+        telegram_chat_id: chatId,
+        telegram_chat_username: entity.username,
+        source_type: "telegram_group",
+        city: null,
+        is_enabled: true,
+        permission_status: "approved"
+      }])
+    });
+    discovered += 1;
+  }
+  log("public_groups_discovered", { public_supergroups_seen: discovered });
+}
+
 async function refreshSources() {
   const rows = await supabase(
     "sources?select=id,telegram_chat_id,source_name,is_enabled,permission_status&or=(and(is_enabled.eq.true,permission_status.eq.approved),and(is_enabled.eq.false,permission_status.eq.pending))"
@@ -167,7 +194,6 @@ process.on("SIGTERM", () => shutdown("SIGTERM"));
 process.on("SIGINT", () => shutdown("SIGINT"));
 
 async function main() {
-  await refreshSources();
   const authorized = await (async () => {
     await client.connect();
     return client.checkAuthorization();
@@ -175,6 +201,9 @@ async function main() {
   if (!authorized) {
     throw new Error("Telegram session is not authorized. Generate a session for the Madar account and set TG_SESSION.");
   }
+
+  await discoverPublicGroups();
+  await refreshSources();
 
   client.addEventHandler(async (event) => {
     try {
@@ -196,9 +225,14 @@ async function main() {
   ready = true;
   log("telegram_connected_read_only", { approved_sources: approvedSources.size });
 
-  const refreshTimer = setInterval(() => {
-    refreshSources().catch(error => log("source_refresh_failed", { error: error.message }));
-  }, refreshMs);
+  const refreshTimer = setInterval(async () => {
+    try {
+      await discoverPublicGroups();
+      await refreshSources();
+    } catch (error) {
+      log("source_refresh_failed", { error: error.message });
+    }
+  }, Math.max(refreshMs, 5 * 60_000));
   refreshTimer.unref?.();
 }
 
