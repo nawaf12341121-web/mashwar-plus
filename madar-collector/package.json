@@ -8,8 +8,8 @@
     "node": ">=20"
   },
   "scripts": {
-    "start": "node src/index.js",
-    "session:generate": "node scripts/generate-session.js"
+    "start": "node --env-file=.env src/index.js",
+    "session:generate": "node --env-file=.env scripts/generate-session.js"
   },
   "dependencies": {
     "teleproto": "1.236.0"
