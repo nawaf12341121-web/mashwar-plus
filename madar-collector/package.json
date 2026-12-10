@@ -1,0 +1,13 @@
+{
+  "name": "madar-telegram-collector",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/index.js"
+  },
+  "dependencies": {
+    "telegram": "^2.26.22",
+    "dotenv": "^16.4.7"
+  }
+}
