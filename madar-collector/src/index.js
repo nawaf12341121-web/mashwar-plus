@@ -1,4 +1,20 @@
-import http from "node:http";
+import { readFileSync } from "node:fs";
+
+function loadLocalEnv() {
+  const content = readFileSync(".env", "utf8");
+  for (const line of content.split(/\\r?\\n/)) {
+    const match = line.match(/^\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*=\\s*(.*)\\s*$/);
+    if (!match) continue;
+    const key = match[1];
+    let value = match[2].trim();
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) value = value.slice(1, -1);
+    else value = value.replace(/\\s+#.*$/, "");
+    if (process.env[key] === undefined) process.env[key] = value;
+  }
+}
+
+loadLocalEnv();
+\nimport http from "node:http";
 import { TelegramClient } from "teleproto";
 import { StringSession } from "teleproto/sessions";
 import { NewMessage } from "teleproto/events";
