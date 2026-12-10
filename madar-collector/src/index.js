@@ -34,6 +34,7 @@ const refreshMs = Math.max(30_000, Number(process.env.SOURCE_REFRESH_MS || 60_00
 const maxChars = Math.max(500, Math.min(20_000, Number(process.env.MAX_MESSAGE_CHARS || 10_000)));
 
 let approvedSources = new Map();
+let pendingSources = new Map();
 let ready = false;
 let shuttingDown = false;
 
@@ -68,16 +69,22 @@ async function supabase(path, options = {}) {
 
 async function refreshSources() {
   const rows = await supabase(
-    "sources?select=id,telegram_chat_id&is_enabled=eq.true&permission_status=eq.approved"
+    "sources?select=id,telegram_chat_id,source_name,is_enabled,permission_status&or=(and(is_enabled.eq.true,permission_status.eq.approved),and(is_enabled.eq.false,permission_status.eq.pending))"
   );
   const next = new Map();
+  const pending = new Map();
   for (const row of rows || []) {
-    if (row.telegram_chat_id !== null && row.telegram_chat_id !== undefined) {
-      next.set(String(row.telegram_chat_id), row.id);
-    }
+    if (row.telegram_chat_id === null || row.telegram_chat_id === undefined) continue;
+    const chatId = String(row.telegram_chat_id);
+    if (row.is_enabled === true && row.permission_status === "approved") next.set(chatId, row.id);
+    else if (row.is_enabled === false && row.permission_status === "pending") pending.set(chatId, row.source_name || "pending");
   }
   approvedSources = next;
-  log("sources_refreshed", { approved_enabled_sources: approvedSources.size });
+  pendingSources = pending;
+  log("sources_refreshed", {
+    approved_enabled_sources: approvedSources.size,
+    pending_sources_available_for_presence_check: pendingSources.size
+  });
 }
 
 function toIsoDate(unixSeconds) {
@@ -171,6 +178,15 @@ async function main() {
 
   client.addEventHandler(async (event) => {
     try {
+      const chatId = event.chatId?.toString?.() ?? event.message?.chatId?.toString?.();
+      if (chatId && pendingSources.has(String(chatId))) {
+        log("pending_source_activity_seen", {
+          chat_id: String(chatId),
+          source_name: pendingSources.get(String(chatId)),
+          message_id: Number(event.message?.id) || null
+        });
+        return; // Presence check only: do not store message content before approval.
+      }
       await saveIncomingMessage(event);
     } catch (error) {
       log("message_store_failed", { error: error.message });
