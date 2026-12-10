@@ -2,19 +2,19 @@ import { readFileSync } from "node:fs";
 
 function loadLocalEnv() {
   const content = readFileSync(".env", "utf8");
-  for (const line of content.split(/\\r?\\n/)) {
-    const match = line.match(/^\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*=\\s*(.*)\\s*$/);
+  for (const line of content.split(/\r?\n/)) {
+    const match = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
     if (!match) continue;
     const key = match[1];
     let value = match[2].trim();
     if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) value = value.slice(1, -1);
-    else value = value.replace(/\\s+#.*$/, "");
+    else value = value.replace(/\s+#.*$/, "");
     if (process.env[key] === undefined) process.env[key] = value;
   }
 }
 
 loadLocalEnv();
-\nimport { createInterface } from "node:readline/promises";
+import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
 import { readFile, writeFile, chmod } from "node:fs/promises";
 import { TelegramClient } from "teleproto";
