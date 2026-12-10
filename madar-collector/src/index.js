@@ -1,0 +1,175 @@
+import http from "node:http";
+import { TelegramClient } from "teleproto";
+import { StringSession } from "teleproto/sessions";
+import { NewMessage } from "teleproto/events";
+
+const required = ["TG_API_ID", "TG_API_HASH", "TG_SESSION", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"];
+for (const key of required) {
+  if (!process.env[key]) throw new Error(`Missing required environment variable: ${key}`);
+}
+
+const apiId = Number(process.env.TG_API_ID);
+if (!Number.isSafeInteger(apiId) || apiId <= 0) throw new Error("TG_API_ID must be a positive integer");
+
+const supabaseUrl = process.env.SUPABASE_URL.replace(/\/+$/, "");
+const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const refreshMs = Math.max(30_000, Number(process.env.SOURCE_REFRESH_MS || 60_000));
+const maxChars = Math.max(500, Math.min(20_000, Number(process.env.MAX_MESSAGE_CHARS || 10_000)));
+
+let approvedSources = new Map();
+let ready = false;
+let shuttingDown = false;
+
+const client = new TelegramClient(
+  new StringSession(process.env.TG_SESSION),
+  apiId,
+  process.env.TG_API_HASH,
+  { connectionRetries: 5, requestRetries: 3 }
+);
+
+function log(event, details = {}) {
+  // Never log message text, API credentials, or the Telegram session.
+  console.log(JSON.stringify({ time: new Date().toISOString(), event, ...details }));
+}
+
+async function supabase(path, options = {}) {
+  const response = await fetch(`${supabaseUrl}/rest/v1/${path}`, {
+    ...options,
+    headers: {
+      apikey: serviceKey,
+      authorization: `Bearer ${serviceKey}`,
+      "content-type": "application/json",
+      ...(options.headers || {})
+    }
+  });
+  if (!response.ok) {
+    const body = await response.text();
+    throw new Error(`Supabase REST ${response.status}: ${body.slice(0, 300)}`);
+  }
+  return response.status === 204 ? null : response.json().catch(() => null);
+}
+
+async function refreshSources() {
+  const rows = await supabase(
+    "sources?select=id,telegram_chat_id&is_enabled=eq.true&permission_status=eq.approved"
+  );
+  const next = new Map();
+  for (const row of rows || []) {
+    if (row.telegram_chat_id !== null && row.telegram_chat_id !== undefined) {
+      next.set(String(row.telegram_chat_id), row.id);
+    }
+  }
+  approvedSources = next;
+  log("sources_refreshed", { approved_enabled_sources: approvedSources.size });
+}
+
+function toIsoDate(unixSeconds) {
+  if (!unixSeconds) return null;
+  const date = new Date(Number(unixSeconds) * 1000);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+async function saveIncomingMessage(event) {
+  const message = event.message;
+  const text = String(message?.message || "").trim();
+  if (!text) return;
+
+  const chatId = event.chatId?.toString?.() ?? message.chatId?.toString?.();
+  if (!chatId) return;
+
+  const sourceId = approvedSources.get(String(chatId));
+  if (!sourceId) return;
+
+  const senderId = message.senderId?.toString?.() ?? null;
+  const messageId = Number(message.id);
+  if (!Number.isSafeInteger(messageId) || messageId <= 0) return;
+
+  const row = {
+    source_id: sourceId,
+    telegram_message_id: messageId,
+    telegram_chat_id: chatId,
+    sender_telegram_user_id: senderId,
+    message_text: text.slice(0, maxChars),
+    message_date: toIsoDate(message.date),
+    classification: "pending",
+    processing_status: "received"
+  };
+
+  await supabase(
+    "incoming_messages?on_conflict=telegram_chat_id,telegram_message_id",
+    {
+      method: "POST",
+      headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
+      body: JSON.stringify([row])
+    }
+  );
+
+  log("message_stored", {
+    chat_id: chatId,
+    message_id: messageId,
+    text_length: row.message_text.length
+  });
+}
+
+const server = http.createServer((req, res) => {
+  if (req.method === "GET" && (req.url === "/" || req.url === "/health")) {
+    const body = JSON.stringify({
+      ok: true,
+      service: "madar-collector",
+      telegram_connected: ready,
+      approved_sources: approvedSources.size
+    });
+    res.writeHead(ready ? 200 : 503, { "content-type": "application/json; charset=utf-8" });
+    res.end(body);
+    return;
+  }
+  res.writeHead(404);
+  res.end("Not found");
+});
+
+const port = Number(process.env.PORT || 3000);
+server.listen(port, "0.0.0.0", () => log("health_server_started", { port }));
+
+async function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  ready = false;
+  log("shutdown", { signal });
+  server.close();
+  try { await client.disconnect(); } catch {}
+  process.exit(0);
+}
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));
+
+async function main() {
+  await refreshSources();
+  const authorized = await (async () => {
+    await client.connect();
+    return client.checkAuthorization();
+  })();
+  if (!authorized) {
+    throw new Error("Telegram session is not authorized. Generate a session for the Madar account and set TG_SESSION.");
+  }
+
+  client.addEventHandler(async (event) => {
+    try {
+      await saveIncomingMessage(event);
+    } catch (error) {
+      log("message_store_failed", { error: error.message });
+    }
+  }, new NewMessage({ incoming: true }));
+
+  ready = true;
+  log("telegram_connected_read_only", { approved_sources: approvedSources.size });
+
+  const refreshTimer = setInterval(() => {
+    refreshSources().catch(error => log("source_refresh_failed", { error: error.message }));
+  }, refreshMs);
+  refreshTimer.unref?.();
+}
+
+main().catch(error => {
+  log("startup_failed", { error: error.message });
+  process.exit(1);
+});
