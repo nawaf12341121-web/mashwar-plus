@@ -1,6 +1,8 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 function loadLocalEnv() {
+  // Railway injects environment variables directly; .env is optional outside local development.
+  if (!existsSync(".env")) return;
   const content = readFileSync(".env", "utf8");
   for (const line of content.split(/\r?\n/)) {
     const match = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
