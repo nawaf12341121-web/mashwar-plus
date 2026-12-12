@@ -159,7 +159,8 @@ function validCandidate(c) {
   if (!/^-?\d+$/.test(String(c.telegram_chat_id || ""))) return false;
   if (!/^\d+$/.test(String(c.telegram_message_id || ""))) return false;
   if (!/^\d+$/.test(String(c.sender_telegram_user_id || ""))) return false;
-  if (!/^[A-Za-z0-9_]{5,32}$/.test(String(c.sender_username || ""))) return false;
+  const username = String(c.sender_username || "").trim();
+  if (username && !/^[A-Za-z0-9_]{5,32}$/.test(username)) return false;
   if (typeof c.message_text !== "string" || !c.message_text.trim() || c.message_text.length > 10000) return false;
   return true;
 }
@@ -214,8 +215,10 @@ async function reviewAndStoreTrip(candidate, env) {
     return { accepted: false, reason: "source_not_approved_or_chat_mismatch" };
   }
 
-  const username = String(candidate.sender_username);
-  const contactUrl = `https://t.me/${username}`;
+  const username = String(candidate.sender_username || "").trim();
+  const contactUrl = username
+    ? `https://t.me/${username}`
+    : `tg://user?id=${encodeURIComponent(String(candidate.sender_telegram_user_id))}`;
   const review = await classifyCandidate(candidate.message_text, env);
   const confidence = Number(review.confidence);
 
@@ -238,7 +241,7 @@ async function reviewAndStoreTrip(candidate, env) {
       telegram_message_id: candidate.telegram_message_id,
       telegram_chat_id: candidate.telegram_chat_id,
       sender_telegram_user_id: candidate.sender_telegram_user_id,
-      sender_username: username,
+      sender_username: username || null,
       message_text: candidate.message_text,
       message_date: candidate.message_date || null,
       classification: "trip",
