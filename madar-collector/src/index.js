@@ -32,6 +32,8 @@ if (!Number.isSafeInteger(apiId) || apiId <= 0) throw new Error("TG_API_ID must 
 const configuredSupabaseUrl = new URL(process.env.SUPABASE_URL);
 const supabaseUrl = `${configuredSupabaseUrl.protocol}//${configuredSupabaseUrl.host}`;
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const ingestUrl = process.env.MASHWAR_INGEST_URL;
+const ingestSecret = process.env.MASHWAR_INGEST_SECRET;
 const refreshMs = Math.max(30_000, Number(process.env.SOURCE_REFRESH_MS || 60_000));
 const maxChars = Math.max(500, Math.min(20_000, Number(process.env.MAX_MESSAGE_CHARS || 10_000)));
 
@@ -87,8 +89,8 @@ async function discoverPublicGroups() {
         telegram_chat_username: entity.username,
         source_type: "telegram_group",
         city: null,
-        is_enabled: true,
-        permission_status: "approved"
+        is_enabled: false,
+        permission_status: "pending"
       }])
     });
     discovered += 1;
@@ -242,35 +244,61 @@ async function saveIncomingMessage(event) {
     return;
   }
 
-  const row = {
-    source_id: sourceId,
-    telegram_message_id: messageId,
-    telegram_chat_id: chatId,
-    sender_telegram_user_id: sender.userId,
-    sender_username: sender.username,
-    message_text: text.slice(0, maxChars),
-    message_date: toIsoDate(message.date),
-    classification: "trip",
-    processing_status: "received"
-  };
+  if (!sender.username) {
+    log("message_ignored_contact_check", {
+      chat_id: chatId,
+      message_id: messageId,
+      reason: "sender_has_no_public_username"
+    });
+    return;
+  }
 
-  await supabase(
-    "incoming_messages?on_conflict=telegram_chat_id,telegram_message_id",
-    {
-      method: "POST",
-      headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
-      body: JSON.stringify([row])
-    }
-  );
+  if (!ingestUrl || !ingestSecret) {
+    log("message_held_ingest_not_configured", {
+      chat_id: chatId,
+      message_id: messageId,
+      reason: "classifier_endpoint_not_configured"
+    });
+    return;
+  }
 
-  log("message_stored", {
+  const response = await fetch(ingestUrl, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-madar-ingest-secret": ingestSecret
+    },
+    body: JSON.stringify({
+      source_id: sourceId,
+      telegram_message_id: messageId,
+      telegram_chat_id: chatId,
+      sender_telegram_user_id: sender.userId,
+      sender_username: sender.username,
+      message_text: text.slice(0, maxChars),
+      message_date: toIsoDate(message.date)
+    })
+  });
+
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    log("message_forward_failed", {
+      chat_id: chatId,
+      message_id: messageId,
+      status: response.status,
+      detail: detail.slice(0, 160)
+    });
+    return;
+  }
+
+  const result = await response.json().catch(() => ({}));
+  log("message_submitted_for_ai_review", {
     chat_id: chatId,
     message_id: messageId,
     sender_verified: true,
-    sender_username_available: Boolean(sender.username),
-    classification: "trip",
-    text_length: row.message_text.length
+    sender_username_available: true,
+    accepted: result.accepted === true
   });
+
 }
 
 const server = http.createServer((req, res) => {
