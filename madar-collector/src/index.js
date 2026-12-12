@@ -153,36 +153,94 @@ function classifyTripRequest(messageText) {
   return { accepted: true, reason: "clear_trip_or_delivery_request" };
 }
 
+// Resolve the sender from Telegram's structured fromId peer, never from message.id.
+// Anonymous/channel-signed posts and unresolved identities are rejected (fail closed).
+async function resolveMessageSender(message) {
+  const fromPeer = message?.fromId;
+  if (!fromPeer || fromPeer.className !== "PeerUser" || !fromPeer.userId) {
+    return { ok: false, reason: "sender_is_not_a_direct_user_peer" };
+  }
+
+  const peerUserId = fromPeer.userId.toString();
+  const exposedSenderId = message.senderId?.toString?.() ?? null;
+  if (exposedSenderId && exposedSenderId !== peerUserId) {
+    return { ok: false, reason: "sender_id_peer_mismatch" };
+  }
+
+  let sender;
+  try {
+    sender = await client.getEntity(fromPeer);
+  } catch {
+    return { ok: false, reason: "sender_entity_unresolved" };
+  }
+
+  if (!sender || sender.className !== "User" || !sender.id) {
+    return { ok: false, reason: "sender_entity_is_not_user" };
+  }
+
+  const resolvedUserId = sender.id.toString();
+  if (resolvedUserId !== peerUserId) {
+    return { ok: false, reason: "resolved_sender_id_mismatch" };
+  }
+
+  const rawUsername = typeof sender.username === "string" ? sender.username.trim() : "";
+  const username = /^[A-Za-z0-9_]{5,32}$/.test(rawUsername) ? rawUsername : null;
+
+  return {
+    ok: true,
+    userId: resolvedUserId,
+    username
+  };
+}
+
 async function saveIncomingMessage(event) {
   const message = event.message;
   const text = String(message?.message || "").trim();
   if (!text) return;
 
-  const chatId = event.chatId?.toString?.() ?? message.chatId?.toString?.();
-  if (!chatId) return;
+  const eventChatId = event.chatId?.toString?.() ?? null;
+  const messageChatId = message.chatId?.toString?.() ?? null;
+  if (!eventChatId || !messageChatId || eventChatId !== messageChatId) {
+    log("message_ignored_identity_check", {
+      reason: "chat_id_missing_or_mismatch",
+      message_id: Number(message.id) || null
+    });
+    return;
+  }
+  const chatId = eventChatId;
 
-  const sourceId = approvedSources.get(String(chatId));
+  const sourceId = approvedSources.get(chatId);
   if (!sourceId) return;
+
+  const messageId = Number(message.id);
+  if (!Number.isSafeInteger(messageId) || messageId <= 0) return;
 
   const classification = classifyTripRequest(text);
   if (!classification.accepted) {
     log("message_ignored_by_filter", {
       chat_id: chatId,
-      message_id: Number(message.id) || null,
+      message_id: messageId,
       reason: classification.reason
     });
     return;
   }
 
-  const senderId = message.senderId?.toString?.() ?? null;
-  const messageId = Number(message.id);
-  if (!Number.isSafeInteger(messageId) || messageId <= 0) return;
+  const sender = await resolveMessageSender(message);
+  if (!sender.ok) {
+    log("message_ignored_identity_check", {
+      chat_id: chatId,
+      message_id: messageId,
+      reason: sender.reason
+    });
+    return;
+  }
 
   const row = {
     source_id: sourceId,
     telegram_message_id: messageId,
     telegram_chat_id: chatId,
-    sender_telegram_user_id: senderId,
+    sender_telegram_user_id: sender.userId,
+    sender_username: sender.username,
     message_text: text.slice(0, maxChars),
     message_date: toIsoDate(message.date),
     classification: "trip",
@@ -201,6 +259,8 @@ async function saveIncomingMessage(event) {
   log("message_stored", {
     chat_id: chatId,
     message_id: messageId,
+    sender_verified: true,
+    sender_username_available: Boolean(sender.username),
     classification: "trip",
     text_length: row.message_text.length
   });
