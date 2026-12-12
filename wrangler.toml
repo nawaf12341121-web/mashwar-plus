@@ -1,9 +1,10 @@
-name = "mashwar-plus"
+name = "mashwar-plus-staging"
 main = "src/index.js"
 compatibility_date = "2026-11-01"
 
 [vars]
 APP_NAME = "مشوار بلس"
+DELIVERY_ENABLED = "false"
 
 [ai]
 binding = "AI"
