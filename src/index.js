@@ -77,7 +77,16 @@ async function ensureTelegramWebhook(env) {
   if (env.WEBHOOK_SECRET) payload.secret_token = env.WEBHOOK_SECRET;
   try {
     await telegram("setWebhook", payload, env);
-    console.log("telegram_webhook_configured", webhookUrl);
+    await telegram("setMyCommands", {
+      commands: [
+        { command: "start", description: "بدء التسجيل في دليل المشاوير" },
+        { command: "city", description: "اختيار المدينة أو تغييرها" },
+        { command: "status", description: "عرض حالة التجربة والاشتراك" },
+        { command: "subscribe", description: "طلب الاشتراك الشهري" },
+        { command: "help", description: "عرض المساعدة والأوامر" }
+      ]
+    }, env);
+    console.log("telegram_webhook_and_commands_configured", webhookUrl);
   } catch (error) {
     console.error("telegram_webhook_setup_failed", String(error?.message || error).slice(0, 180));
   }
