@@ -87,8 +87,9 @@ async function discoverPublicGroups() {
         telegram_chat_username: entity.username,
         source_type: "telegram_group",
         city: null,
-        is_enabled: true,
-        permission_status: "approved"
+        // Newly discovered groups are never auto-approved. Admin approval is required.
+        is_enabled: false,
+        permission_status: "pending"
       }])
     });
     discovered += 1;
