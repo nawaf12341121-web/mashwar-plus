@@ -123,35 +123,12 @@ function toIsoDate(unixSeconds) {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
-// Conservative, local-only Arabic rules: no external AI service or additional usage cost.
-// Only messages with a clear request for a ride/delivery are stored.
-function normalizeArabic(value) {
-  return String(value || "")
-    .toLowerCase()
-    .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
-    .replace(/[أإآ]/g, "ا")
-    .replace(/ى/g, "ي")
-    .replace(/ـ/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
+// The collector only performs basic safety checks (non-empty text and approved source).
+// Do not guess whether a message is a trip request here. Forward it to the Worker AI
+// classifier so it can distinguish customer requests from captain ads and ordinary chat.
 function classifyTripRequest(messageText) {
-  const text = normalizeArabic(messageText);
-  if (!text) return { accepted: false, reason: "empty" };
-
-  const serviceWords = /(?:مشوار|مشاوير|توصيل|مندوب|سواق|سائق|نقل|اوبر|كريم)/;
-  if (!serviceWords.test(text)) return { accepted: false, reason: "no_trip_or_delivery_terms" };
-
-  // Clear supply/advertising language is not a customer request.
-  const offerWords = /(?:متوفر|متوفره|متاح|متاحه|عندي سياره|عندي سيارة|لدينا|نستقبل طلبات|اعلان|للتواصل|للحجز|خدمات توصيل|خدمة توصيل|مشاوير يوميه|مشاوير شهرية|مشاوير شهريه|توصيل يومي|توصيل شهري|معي سياره|معي سيارة|جاهز للتوصيل)/;
-  if (offerWords.test(text)) return { accepted: false, reason: "service_offer_or_ad" };
-
-  // Require an explicit need/request phrase to avoid treating every driver ad as a trip.
-  const requestWords = /(?:احتاج|محتاج|محتاجه|ابي|ابغي|ابغى|اريد|ارغب|مطلوب|نحتاج|ابحث عن|ادور على|من يعرف|فيه احد|هل يوجد|احد يوصل|احد يوديني|ممكن احد|ودي اروح|ابي اروح|احتاج توصيل|طلب مشوار|طلب توصيل)/;
-  if (!requestWords.test(text)) return { accepted: false, reason: "no_clear_customer_request" };
-
-  return { accepted: true, reason: "clear_trip_or_delivery_request" };
+  if (!String(messageText || "").trim()) return { accepted: false, reason: "empty" };
+  return { accepted: true, reason: "queued_for_ai_review" };
 }
 
 // Resolve the sender from Telegram's structured fromId peer, never from message.id.
@@ -243,8 +220,9 @@ async function saveIncomingMessage(event) {
     return;
   }
 
-  // Only locally pre-filtered candidates reach the Worker. The Worker performs
-  // strict AI review and is the only component allowed to create trip rows.
+  // All non-empty messages from approved sources with a verified public contact username
+  // reach the Worker. The Worker AI decides whether each message is a real customer trip
+  // request; only AI-approved requests can create trip rows.
   if (process.env.MADAR_INGEST_ENABLED !== "true") {
     log("candidate_forwarding_disabled_until_worker_deploy", { chat_id: chatId, message_id: messageId });
     return;
