@@ -6,8 +6,16 @@ export default {
     const url = new URL(request.url);
 
     if (request.method === "GET" && url.pathname === "/") {
-      if (env.TELEGRAM_BOT_TOKEN) ctx.waitUntil(ensureTelegramWebhook(env));
-      return json({ ok: true, service: "Mashwar Plus", status: "ready", delivery_enabled: env.DELIVERY_ENABLED === "true" });
+      const telegram_setup = env.TELEGRAM_BOT_TOKEN
+        ? await ensureTelegramWebhook(env)
+        : { ok: false, reason: "missing_telegram_bot_token" };
+      return json({
+        ok: true,
+        service: "Mashwar Plus",
+        status: "ready",
+        delivery_enabled: env.DELIVERY_ENABLED === "true",
+        telegram_setup
+      });
     }
 
     if (request.method === "POST" && url.pathname === "/internal/ingest-trip") {
@@ -27,10 +35,29 @@ export default {
     if (request.method === "POST" && url.pathname === "/telegram/webhook") {
       if (env.WEBHOOK_SECRET) {
         const supplied = request.headers.get("X-Telegram-Bot-Api-Secret-Token");
-        if (supplied !== env.WEBHOOK_SECRET) return new Response("Unauthorized", { status: 401 });
+        if (supplied !== env.WEBHOOK_SECRET) {
+          console.error("telegram_webhook_rejected_secret_mismatch");
+          return new Response("Unauthorized", { status: 401 });
+        }
       }
-      const update = await request.json();
-      await handleUpdate(update, env);
+      let update;
+      try {
+        update = await request.json();
+        await handleUpdate(update, env);
+      } catch (error) {
+        console.error("telegram_update_failed", String(error?.message || error).slice(0, 220));
+        const chatId = update?.message?.chat?.id;
+        if (chatId && env.TELEGRAM_BOT_TOKEN) {
+          try {
+            await telegram("sendMessage", {
+              chat_id: chatId,
+              text: "وصلتنا رسالتك، لكن تعذر إكمال التسجيل حالياً. حاول بعد قليل."
+            }, env);
+          } catch (sendError) {
+            console.error("telegram_update_error_notice_failed", String(sendError?.message || sendError).slice(0, 160));
+          }
+        }
+      }
       return new Response("ok");
     }
 
@@ -67,7 +94,7 @@ async function telegram(method, payload, env) {
 async function ensureTelegramWebhook(env) {
   if (!env.TELEGRAM_BOT_TOKEN) {
     console.error("telegram_webhook_setup_skipped_missing_bot_token");
-    return;
+    return { ok: false, reason: "missing_telegram_bot_token" };
   }
   const webhookUrl = env.TELEGRAM_WEBHOOK_URL || "https://mashwar-plus.nawaf12341121.workers.dev/telegram/webhook";
   const payload = {
@@ -86,9 +113,19 @@ async function ensureTelegramWebhook(env) {
         { command: "help", description: "عرض المساعدة والأوامر" }
       ]
     }, env);
-    console.log("telegram_webhook_and_commands_configured", webhookUrl);
+    const info = await telegram("getWebhookInfo", {}, env);
+    const result = {
+      ok: Boolean(info?.url === webhookUrl && !info?.last_error_message),
+      webhook_configured: Boolean(info?.url === webhookUrl),
+      pending_update_count: info?.pending_update_count || 0,
+      last_error_message: info?.last_error_message || null
+    };
+    console.log("telegram_webhook_setup_result", JSON.stringify(result));
+    return result;
   } catch (error) {
-    console.error("telegram_webhook_setup_failed", String(error?.message || error).slice(0, 180));
+    const message = String(error?.message || error).slice(0, 180);
+    console.error("telegram_webhook_setup_failed", message);
+    return { ok: false, reason: message };
   }
 }
 
