@@ -145,7 +145,7 @@ function classifyIncomingText(value) {
     return { keep: false, reason: "captain_offer_or_ad" };
   }
 
-  const routeRequest = /(مشوار|مشاوير|توصيل|نقل).{0,50}من .{2,60}(الى|لـ|لل)/u;
+  const routeRequest = /(مشوار|مشاوير|توصيل|نقل).{0,50}من .{2,60}(الي|الى|لـ|لل)/u;
   if (routeRequest.test(normalized)) {
     return { keep: true, reason: "trip_route" };
   }
