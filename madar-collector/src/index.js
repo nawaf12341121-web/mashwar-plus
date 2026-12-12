@@ -21,7 +21,7 @@ import { TelegramClient } from "teleproto";
 import { StringSession } from "teleproto/sessions";
 import { NewMessage } from "teleproto/events";
 
-const required = ["TG_API_ID", "TG_API_HASH", "TG_SESSION", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"];
+const required = ["TG_API_ID", "TG_API_HASH", "TG_SESSION", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "MADAR_INGEST_URL", "MADAR_INGEST_SECRET"];
 for (const key of required) {
   if (!process.env[key]) throw new Error(`Missing required environment variable: ${key}`);
 }
@@ -234,43 +234,49 @@ async function saveIncomingMessage(event) {
   }
 
   const sender = await resolveMessageSender(message);
-  if (!sender.ok) {
+  if (!sender.ok || !sender.username) {
     log("message_ignored_identity_check", {
       chat_id: chatId,
       message_id: messageId,
-      reason: sender.reason
+      reason: sender.ok ? "sender_has_no_public_username_for_direct_contact" : sender.reason
     });
     return;
   }
 
-  const row = {
+  // Only locally pre-filtered candidates reach the Worker. The Worker performs
+  // strict AI review and is the only component allowed to create trip rows.
+  const candidate = {
     source_id: sourceId,
     telegram_message_id: messageId,
     telegram_chat_id: chatId,
     sender_telegram_user_id: sender.userId,
     sender_username: sender.username,
     message_text: text.slice(0, maxChars),
-    message_date: toIsoDate(message.date),
-    classification: "trip",
-    processing_status: "received"
+    message_date: toIsoDate(message.date)
   };
 
-  await supabase(
-    "incoming_messages?on_conflict=telegram_chat_id,telegram_message_id",
-    {
-      method: "POST",
-      headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
-      body: JSON.stringify([row])
-    }
-  );
+  const response = await fetch(process.env.MADAR_INGEST_URL, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "X-Madar-Ingest-Secret": process.env.MADAR_INGEST_SECRET
+    },
+    body: JSON.stringify(candidate),
+    signal: AbortSignal.timeout(20_000)
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(`Trip review endpoint returned ${response.status}`);
+  }
 
-  log("message_stored", {
+  log("candidate_reviewed", {
     chat_id: chatId,
     message_id: messageId,
     sender_verified: true,
-    sender_username_available: Boolean(sender.username),
-    classification: "trip",
-    text_length: row.message_text.length
+    accepted: result.accepted === true,
+    reason: result.reason || null,
+    trip_id: result.trip_id || null,
+    delivery_enabled: result.delivery_enabled === true
   });
 }
 
