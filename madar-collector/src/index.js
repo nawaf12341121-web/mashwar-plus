@@ -200,14 +200,21 @@ async function saveIncomingMessage(event) {
 
   const eventChatId = event.chatId?.toString?.() ?? null;
   const messageChatId = message.chatId?.toString?.() ?? null;
-  if (!eventChatId || !messageChatId || eventChatId !== messageChatId) {
+  if (eventChatId && messageChatId && eventChatId !== messageChatId) {
     log("message_ignored_identity_check", {
-      reason: "chat_id_missing_or_mismatch",
+      reason: "chat_id_mismatch",
       message_id: Number(message.id) || null
     });
     return;
   }
-  const chatId = eventChatId;
+  const chatId = eventChatId || messageChatId;
+  if (!chatId) {
+    log("message_ignored_identity_check", {
+      reason: "chat_id_missing",
+      message_id: Number(message.id) || null
+    });
+    return;
+  }
 
   const sourceId = approvedSources.get(chatId);
   if (!sourceId) return;
