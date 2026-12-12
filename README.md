@@ -23,9 +23,9 @@
 
 ## متغيرات مطلوبة
 
-على Worker:
+على Worker staging باسم `mashwar-plus-staging`:
 - `MADAR_INGEST_SECRET` كـ Secret.
-- `DELIVERY_ENABLED=false` كمتغير تشغيل.
+- `DELIVERY_ENABLED=false` (موجودة افتراضياً في إعدادات staging).
 - ربط Workers AI باسم `AI` من `wrangler.toml`.
 - أسرار Telegram وSupabase الحالية تبقى كما هي.
 
