@@ -43,21 +43,12 @@ export default {
       let update;
       try {
         update = await request.json();
-        await handleUpdate(update, env);
       } catch (error) {
-        console.error("telegram_update_failed", String(error?.message || error).slice(0, 220));
-        const chatId = update?.message?.chat?.id;
-        if (chatId && env.TELEGRAM_BOT_TOKEN) {
-          try {
-            await telegram("sendMessage", {
-              chat_id: chatId,
-              text: "وصلتنا رسالتك، لكن تعذر إكمال التسجيل حالياً. حاول بعد قليل."
-            }, env);
-          } catch (sendError) {
-            console.error("telegram_update_error_notice_failed", String(sendError?.message || sendError).slice(0, 160));
-          }
-        }
+        console.error("telegram_webhook_invalid_json");
+        return new Response("Bad Request", { status: 400 });
       }
+      // Acknowledge Telegram immediately; do database work after the webhook response.
+      ctx.waitUntil(processTelegramUpdate(update, env));
       return new Response("ok");
     }
 
@@ -99,7 +90,8 @@ async function ensureTelegramWebhook(env) {
   const webhookUrl = env.TELEGRAM_WEBHOOK_URL || "https://mashwar-plus.nawaf12341121.workers.dev/telegram/webhook";
   const payload = {
     url: webhookUrl,
-    allowed_updates: ["message", "callback_query"]
+    allowed_updates: ["message", "callback_query"],
+    max_connections: 10
   };
   if (env.WEBHOOK_SECRET) payload.secret_token = env.WEBHOOK_SECRET;
   try {
@@ -601,6 +593,25 @@ async function getCaptain(telegramUserId, env) {
   return rows[0] || null;
 }
 
+async function ensureCaptainSubscription(captainId, env) {
+  const existing = await db(
+    `subscriptions?captain_id=eq.${captainId}&select=id&limit=1`,
+    env
+  );
+  if (existing.length) return;
+
+  // Unique captain_id + ignore-duplicates makes simultaneous /start requests safe.
+  await db("subscriptions?on_conflict=captain_id", env, {
+    method: "POST",
+    prefer: "resolution=ignore-duplicates,return=minimal",
+    body: JSON.stringify([{
+      captain_id: captainId,
+      plan_name: "monthly",
+      status: "trial"
+    }])
+  });
+}
+
 async function registerCaptain(user, env) {
   const existing = await getCaptain(user.id, env);
   if (existing) {
@@ -612,6 +623,7 @@ async function registerCaptain(user, env) {
         updated_at: new Date().toISOString()
       })
     });
+    await ensureCaptainSubscription(existing.id, env);
     return existing;
   }
 
@@ -627,13 +639,30 @@ async function registerCaptain(user, env) {
   const captain = rows[0];
   if (!captain) throw new Error("Could not create captain");
 
-  await db("subscriptions", env, {
-    method: "POST",
-    body: JSON.stringify([{
-      captain_id: captain.id,
-      plan_name: "monthly",
-      status: "trial"
-    }])
-  });
+  await ensureCaptainSubscription(captain.id, env);
   return captain;
+}
+
+async function processTelegramUpdate(update, env) {
+  try {
+    await handleUpdate(update, env);
+    console.log("telegram_update_processed", update?.update_id ?? "unknown");
+  } catch (error) {
+    console.error(
+      "telegram_update_failed",
+      update?.update_id ?? "unknown",
+      String(error?.message || error).slice(0, 220)
+    );
+    const chatId = update?.message?.chat?.id || update?.callback_query?.message?.chat?.id;
+    if (chatId && env.TELEGRAM_BOT_TOKEN) {
+      try {
+        await telegram("sendMessage", {
+          chat_id: chatId,
+          text: "تعذر إكمال الطلب حالياً. حاول مرة أخرى بعد قليل."
+        }, env);
+      } catch (sendError) {
+        console.error("telegram_update_error_notice_failed", String(sendError?.message || sendError).slice(0, 160));
+      }
+    }
+  }
 }
