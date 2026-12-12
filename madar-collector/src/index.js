@@ -145,11 +145,22 @@ async function resolveMessageSender(message) {
     return { ok: false, reason: "sender_id_peer_mismatch" };
   }
 
-  let sender;
+  let sender = null;
+  // Message.getSender() can resolve the sender from the users bundled with
+  // the incoming group update, even when the session entity cache lacks access_hash.
   try {
-    sender = await client.getEntity(fromPeer);
+    if (typeof message.getSender === "function") {
+      sender = await message.getSender();
+    }
   } catch {
-    return { ok: false, reason: "sender_entity_unresolved" };
+    sender = null;
+  }
+  if (!sender) {
+    try {
+      sender = await client.getEntity(fromPeer);
+    } catch {
+      return { ok: false, reason: "sender_entity_unresolved" };
+    }
   }
 
   if (!sender || sender.className !== "User" || !sender.id) {
