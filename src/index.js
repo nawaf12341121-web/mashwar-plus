@@ -138,15 +138,21 @@ async function db(path, env, options = {}) {
   if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
     throw new Error("Missing Supabase Worker secrets");
   }
+  const supabaseKey = env.SUPABASE_SERVICE_ROLE_KEY;
+  const headers = {
+    apikey: supabaseKey,
+    "content-type": "application/json",
+    prefer: options.prefer || "return=representation",
+    ...(options.headers || {})
+  };
+  // Supabase secret API keys (sb_secret_*) are accepted via apikey only.
+  // Legacy service_role JWTs also need the Authorization bearer header.
+  if (!String(supabaseKey).startsWith("sb_secret_")) {
+    headers.authorization = `Bearer ${supabaseKey}`;
+  }
   const response = await fetch(`${env.SUPABASE_URL}/rest/v1/${path}`, {
     ...options,
-    headers: {
-      apikey: env.SUPABASE_SERVICE_ROLE_KEY,
-      authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
-      "content-type": "application/json",
-      prefer: options.prefer || "return=representation",
-      ...(options.headers || {})
-    }
+    headers
   });
   if (!response.ok) throw new Error(`Supabase error ${response.status}: ${(await response.text()).slice(0, 300)}`);
   const text = await response.text();
