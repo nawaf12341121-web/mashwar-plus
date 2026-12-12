@@ -7,5 +7,8 @@ APP_NAME = "مشوار بلس"
 DELIVERY_ENABLED = "false"
 DELIVERY_APPROVED = "false"
 
+[triggers]
+crons = ["0 * * * *"]
+
 [ai]
 binding = "AI"
