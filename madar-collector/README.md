@@ -10,6 +10,8 @@ A separate read-only MTProto process for collecting customer trip and delivery r
 - Does not join groups, send messages, or reply.
 - Ignores private chats, direct messages, and broadcast channels.
 - Applies a conservative Arabic keyword filter locally before storage; only messages with both trip/delivery terms and a clear customer-need phrase are stored.
+- Verifies the sender from Telegram's structured `fromId` peer, resolves it to a Telegram `User`, and confirms the resolved user ID matches the peer ID before storing.
+- Rejects messages with missing, mismatched, anonymous, channel-based, or unresolved sender identity; stores the verified sender ID and username when available.
 - Skips clear driver/service advertisements and messages without a clear request phrase.
 - Stores accepted messages in `public.incoming_messages` with `classification = 'trip_request'` and `processing_status = 'received'`.
 - Uses the existing unique key `(telegram_chat_id, telegram_message_id)` to ignore duplicates.
