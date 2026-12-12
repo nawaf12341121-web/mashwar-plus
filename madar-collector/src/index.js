@@ -122,6 +122,37 @@ function toIsoDate(unixSeconds) {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
+// Conservative local filter: keep clear trip/delivery requests, not captain advertisements or chat.
+function classifyIncomingText(value) {
+  const normalized = String(value)
+    .normalize("NFKC")
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+    .replace(/[أإآٱ]/g, "ا")
+    .replace(/ى/g, "ي")
+    .replace(/ة/g, "ه")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const requestIntent = /(مطلوب|ابغى|ابي|احتاج|اريد|من يعرف|من عنده|تعرفون|فيه احد|في احد|احد يقدر|يوصلني|توصيل لي|نقل لي|ابحث عن|ادور على|محتاج|محتاجه|نبي سواق|نحتاج سواق|مين يوصل|مين عنده سواق)/u;
+  if (requestIntent.test(normalized)) {
+    return { keep: true, reason: "request_intent" };
+  }
+
+  const captainOffer = /(انا سائق|انا كابتن|مندوب توصيل|سائق متوفر|سواق متوفر|متوفر للمشاوير|متاح للمشاوير|متوفر للتوصيل|خدمات توصيل|للي يحتاج توصيل|توصيل نسائي داخل|للتواصل|حياكم|يكلمني)/u;
+  if (captainOffer.test(normalized)) {
+    return { keep: false, reason: "captain_offer_or_ad" };
+  }
+
+  const routeRequest = /(مشوار|مشاوير|توصيل|نقل).{0,50}من .{2,60}(الى|لـ|لل)/u;
+  if (routeRequest.test(normalized)) {
+    return { keep: true, reason: "trip_route" };
+  }
+
+  return { keep: false, reason: "not_clear_trip_request" };
+}
+
 async function saveIncomingMessage(event) {
   const message = event.message;
   const text = String(message?.message || "").trim();
@@ -132,6 +163,17 @@ async function saveIncomingMessage(event) {
 
   const sourceId = approvedSources.get(String(chatId));
   if (!sourceId) return;
+
+  const classification = classifyIncomingText(text);
+  if (!classification.keep) {
+    log("message_skipped_by_filter", {
+      chat_id: chatId,
+      message_id: Number(message.id) || null,
+      reason: classification.reason,
+      text_length: text.length
+    });
+    return;
+  }
 
   const senderId = message.senderId?.toString?.() ?? null;
   const messageId = Number(message.id);
@@ -160,6 +202,7 @@ async function saveIncomingMessage(event) {
   log("message_stored", {
     chat_id: chatId,
     message_id: messageId,
+    filter_reason: classification.reason,
     text_length: row.message_text.length
   });
 }
