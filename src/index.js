@@ -34,6 +34,10 @@ export default {
     }
 
     return new Response("Not found", { status: 404 });
+  },
+
+  async scheduled(controller, env, ctx) {
+    ctx.waitUntil(notifyExpiredTrials(env));
   }
 };
 
@@ -271,78 +275,244 @@ ${messageText}
   }
 }
 
+const ADMIN_CONTACT_URL = "https://t.me/madar65";
+
+function isAdmin(id, env) {
+  return Boolean(env.ADMIN_TELEGRAM_USER_ID) && String(id || "") === String(env.ADMIN_TELEGRAM_USER_ID);
+}
+
 async function handleUpdate(update, env) {
   if (update.message) {
-    const message = update.message;
-    const text = (message.text || "").trim();
-    const user = message.from;
-    if (!user || user.is_bot || message.chat?.type !== "private") return;
+    const m = update.message;
+    const t = (m.text || "").trim();
+    const u = m.from;
+    if (!u || u.is_bot || m.chat?.type !== "private") return;
 
-    if (text.startsWith("/start")) {
-      await registerCaptain(user, env);
+    if (isAdmin(u.id, env) && t.startsWith("/admin")) {
+      const p = t.split(/\s+/);
+      if (p[1] === "pending") return adminPending(m.chat.id, Number(p[2] || 0), env);
+      if (p[1] === "subscribers") return adminSubscribers(m.chat.id, Number(p[2] || 0), env);
+      if (p[1] === "search") return adminSearch(m.chat.id, p.slice(2).join(" "), env);
+      return adminHome(m.chat.id, env);
+    }
+
+    if (t.startsWith("/start")) {
+      const c = await registerCaptain(u, env);
       return telegram("sendMessage", {
-        chat_id: message.chat.id,
-        text: "ياهلا بك في دليل المشاوير 🚗\n\nنرسل لك طلبات المشاوير الواضحة في مدينتك، مع رابط التواصل المباشر بصاحب الطلب.\n\nاختر مدينتك للبدء:",
+        chat_id: m.chat.id,
+        text: "ياهلا بك في دليل المشاوير 🚗\n\nرقم اشتراكك: " + (c.public_code || "سيظهر بعد تحديث النظام") + "\n\nنرسل لك طلبات المشاوير الواضحة في مدينتك.\n\nاختر مدينتك للبدء:",
         reply_markup: cityKeyboard()
       }, env);
     }
-
-    if (text === "/help") {
-      return telegram("sendMessage", {
-        chat_id: message.chat.id,
-        text: "دليل المشاوير يرسل طلبات العملاء الواضحة للكباتن أصحاب الاشتراك أو التجربة الفعالة.\n\n/start — التسجيل\n/city — تغيير المدينة\n/status — حالة الاشتراك"
-      }, env);
-    }
-
-    if (text === "/city") {
-      return telegram("sendMessage", { chat_id: message.chat.id, text: "اختر مدينتك:", reply_markup: cityKeyboard() }, env);
-    }
-
-    if (text === "/status") {
-      const captain = await getCaptain(user.id, env);
-      if (!captain) return telegram("sendMessage", { chat_id: message.chat.id, text: "ابدأ أولاً بكتابة /start" }, env);
-      const subs = await db(`subscriptions?captain_id=eq.${captain.id}&select=status,trial_ends_at,ends_at,created_at&order=created_at.desc&limit=1`, env);
-      const sub = subs[0];
+    if (t === "/help") return telegram("sendMessage", {
+      chat_id: m.chat.id,
+      text: "الأوامر:\n/start التسجيل\n/city تغيير المدينة\n/status حالة الاشتراك\n/subscribe طلب الاشتراك"
+    }, env);
+    if (t === "/city") return telegram("sendMessage", { chat_id: m.chat.id, text: "اختر مدينتك:", reply_markup: cityKeyboard() }, env);
+    if (t === "/subscribe") return captainSubscribe(m.chat.id, u.id, env);
+    if (t === "/status") {
+      const c = await getCaptain(u.id, env);
+      if (!c) return telegram("sendMessage", { chat_id: m.chat.id, text: "ابدأ أولاً بكتابة /start" }, env);
+      const a = await db("subscriptions?captain_id=eq." + c.id + "&select=status,trial_ends_at,ends_at,created_at&order=created_at.desc&limit=1", env);
+      const sub = a[0];
       const now = Date.now();
       const active = sub?.status === "trial"
         ? Boolean(sub.trial_ends_at && new Date(sub.trial_ends_at).getTime() > now)
         : sub?.status === "active" && Boolean(sub.ends_at && new Date(sub.ends_at).getTime() > now);
-      const label = active ? (sub.status === "trial" ? "تجربة مجانية فعالة" : "اشتراك فعال") : "لا يوجد اشتراك فعال";
       const expiry = sub?.status === "trial" ? sub.trial_ends_at : sub?.ends_at;
-      const date = expiry ? new Date(expiry).toLocaleDateString("ar-SA") : "";
+      const label = active ? (sub.status === "trial" ? "تجربة مجانية فعالة" : "اشتراك فعال") : "انتهت التجربة أو الاشتراك";
       return telegram("sendMessage", {
-        chat_id: message.chat.id,
-        text: `حالة حسابك: ${label}${date ? `\nتنتهي في: ${date}` : ""}`
+        chat_id: m.chat.id,
+        text: "رقم اشتراكك: " + (c.public_code || "—") + "\nحالة حسابك: " + label +
+          (expiry ? "\nتنتهي في: " + new Date(expiry).toLocaleDateString("ar-SA") : "") +
+          (active ? "" : "\n\nللاشتراك الشهري (10 ريال) اكتب /subscribe")
       }, env);
     }
-
-    return telegram("sendMessage", {
-      chat_id: message.chat.id,
-      text: "استخدم الأوامر /start و /city و /status"
-    }, env);
+    return telegram("sendMessage", { chat_id: m.chat.id, text: "استخدم /start أو /city أو /status أو /subscribe" }, env);
   }
 
   if (update.callback_query) {
     const q = update.callback_query;
-    const user = q.from;
-    const city = q.data?.startsWith("city:") ? q.data.slice(5) : null;
+    const data = q.data || "";
+    if (data.startsWith("adm:")) {
+      if (!isAdmin(q.from?.id, env)) return telegram("answerCallbackQuery", { callback_query_id: q.id, text: "غير مصرح لك." }, env);
+      await telegram("answerCallbackQuery", { callback_query_id: q.id }, env);
+      if (data === "adm:home") return adminHome(q.message.chat.id, env);
+      if (data.startsWith("adm:pending:")) return adminPending(q.message.chat.id, Number(data.split(":")[2] || 0), env);
+      if (data.startsWith("adm:subs:")) return adminSubscribers(q.message.chat.id, Number(data.split(":")[2] || 0), env);
+      if (data.startsWith("adm:activate:")) return adminActivate(q.message.chat.id, data.slice(13), env);
+      return;
+    }
+    const city = data.startsWith("city:") ? data.slice(5) : null;
     if (city && CITIES.includes(city) && q.message?.chat?.type === "private") {
-      const captain = await registerCaptain(user, env);
-      await db(`captains?id=eq.${captain.id}`, env, {
+      const c = await registerCaptain(q.from, env);
+      await db("captains?id=eq." + c.id, env, {
         method: "PATCH",
-        body: JSON.stringify({
-          city,
-          onboarding_completed: true,
-          updated_at: new Date().toISOString()
-        })
+        body: JSON.stringify({ city, onboarding_completed: true, updated_at: new Date().toISOString() })
       });
       await telegram("answerCallbackQuery", { callback_query_id: q.id, text: "تم حفظ مدينتك" }, env);
       return telegram("sendMessage", {
         chat_id: q.message.chat.id,
-        text: `تم اختيار ${city} ✅\n\nسيصلك المشوار المناسب عند توفر طلب مؤكد واشتراك فعال.\n\nحالة استقبال المشاوير: ${env.DELIVERY_ENABLED === "true" ? "مفعّل" : "متوقف حالياً للاختبار"}`
+        text: "تم اختيار " + city + " ✅\n\nسيصلك المشوار المناسب عند توفر طلب مؤكد واشتراك فعال.\n\nحالة استقبال المشاوير: " +
+          (env.DELIVERY_ENABLED === "true" && env.DELIVERY_APPROVED === "true" ? "مفعّل" : "متوقف حالياً للاختبار")
       }, env);
     }
     return telegram("answerCallbackQuery", { callback_query_id: q.id }, env);
+  }
+}
+
+async function captainSubscribe(chatId, userId, env) {
+  const c = await getCaptain(userId, env);
+  if (!c) return telegram("sendMessage", { chat_id: chatId, text: "ابدأ أولاً بكتابة /start" }, env);
+  const subs = await db("subscriptions?captain_id=eq." + c.id + "&select=id,status,trial_ends_at,ends_at&order=created_at.desc&limit=1", env);
+  const sub = subs[0];
+  const now = Date.now();
+  const active = sub?.status === "trial"
+    ? Boolean(sub.trial_ends_at && new Date(sub.trial_ends_at).getTime() > now)
+    : sub?.status === "active" && Boolean(sub.ends_at && new Date(sub.ends_at).getTime() > now);
+  if (active) return telegram("sendMessage", { chat_id: chatId, text: "لديك تجربة أو اشتراك فعال حالياً. اكتب /status لمعرفة التفاصيل." }, env);
+  const pending = await db("subscription_requests?captain_id=eq." + c.id + "&status=eq.pending&select=id&limit=1", env);
+  if (!pending.length) {
+    await db("subscription_requests", env, {
+      method: "POST",
+      body: JSON.stringify([{ captain_id: c.id, subscription_id: sub?.id || null, status: "pending" }])
+    });
+  }
+  return telegram("sendMessage", {
+    chat_id: chatId,
+    text: "تم تسجيل طلب الاشتراك.\n\nرقم اشتراكك: " + c.public_code + "\nقيمة الاشتراك الشهري: 10 ريال.\n\nتواصل مع مدار لإتمام التحويل. بعد التأكد من وصول المبلغ يتم تفعيل اشتراكك لمدة 30 يوماً.",
+    reply_markup: { inline_keyboard: [[{ text: "التواصل مع مدار", url: ADMIN_CONTACT_URL }]] },
+    disable_web_page_preview: true
+  }, env);
+}
+
+async function adminHome(chatId, env) {
+  const results = await Promise.all([
+    db("captains?select=id&limit=1000", env),
+    db("subscriptions?status=eq.active&select=id&limit=1000", env),
+    db("subscriptions?status=eq.trial&select=id&limit=1000", env),
+    db("subscription_requests?status=eq.pending&select=id&limit=1000", env)
+  ]);
+  return telegram("sendMessage", {
+    chat_id: chatId,
+    text: "لوحة إدارة دليل المشاوير\n\nإجمالي الكباتن: " + results[0].length +
+      "\nالمشتركون: " + results[1].length + "\nالتجارب: " + results[2].length +
+      "\nطلبات الاشتراك: " + results[3].length + "\n\nاختر القسم:",
+    reply_markup: { inline_keyboard: [
+      [{ text: "طلبات الاشتراك", callback_data: "adm:pending:0" }],
+      [{ text: "المشتركون", callback_data: "adm:subs:0" }]
+    ] }
+  }, env);
+}
+
+async function adminPending(chatId, page, env) {
+  page = Math.max(0, page);
+  const reqs = await db("subscription_requests?status=eq.pending&select=id,captain_id&order=created_at.asc&limit=10&offset=" + (page * 10), env);
+  const rows = [];
+  for (const r of reqs) {
+    const found = await db("captains?id=eq." + r.captain_id + "&select=id,public_code,display_name,telegram_username,city&limit=1", env);
+    const c = found[0];
+    if (c) rows.push([{ text: ("تفعيل 30 يوماً — " + (c.public_code || "") + " " + (c.display_name || c.telegram_username || "كابتن") + " " + (c.city || "")).slice(0, 60), callback_data: "adm:activate:" + c.id }]);
+  }
+  const nav = [];
+  if (page > 0) nav.push({ text: "السابق", callback_data: "adm:pending:" + (page - 1) });
+  if (reqs.length === 10) nav.push({ text: "التالي", callback_data: "adm:pending:" + (page + 1) });
+  if (nav.length) rows.push(nav);
+  rows.push([{ text: "رجوع", callback_data: "adm:home" }]);
+  return telegram("sendMessage", {
+    chat_id: chatId,
+    text: reqs.length ? "طلبات الاشتراك — صفحة " + (page + 1) + "\nاختر الكابتن بعد التأكد من التحويل:" : "لا توجد طلبات اشتراك معلقة.",
+    reply_markup: { inline_keyboard: rows }
+  }, env);
+}
+
+async function adminSubscribers(chatId, page, env) {
+  page = Math.max(0, page);
+  const subs = await db("subscriptions?status=eq.active&select=captain_id,ends_at&order=ends_at.desc&limit=10&offset=" + (page * 10), env);
+  const lines = [];
+  for (const sub of subs) {
+    const found = await db("captains?id=eq." + sub.captain_id + "&select=public_code,display_name,telegram_username,city&limit=1", env);
+    const c = found[0];
+    if (c) lines.push((c.public_code || "—") + " | " + (c.display_name || c.telegram_username || "كابتن") + " | " + (c.city || "—") + " | حتى " + (sub.ends_at ? new Date(sub.ends_at).toLocaleDateString("ar-SA") : "—"));
+  }
+  const nav = [];
+  if (page > 0) nav.push({ text: "السابق", callback_data: "adm:subs:" + (page - 1) });
+  if (subs.length === 10) nav.push({ text: "التالي", callback_data: "adm:subs:" + (page + 1) });
+  const rows = [];
+  if (nav.length) rows.push(nav);
+  rows.push([{ text: "رجوع", callback_data: "adm:home" }]);
+  return telegram("sendMessage", {
+    chat_id: chatId,
+    text: lines.length ? "المشتركون — صفحة " + (page + 1) + "\n\n" + lines.join("\n") : "لا يوجد مشتركون نشطون.",
+    reply_markup: { inline_keyboard: rows }
+  }, env);
+}
+
+async function adminSearch(chatId, term, env) {
+  if (!term) return telegram("sendMessage", { chat_id: chatId, text: "اكتب: /admin search الاسم أو اسم المستخدم أو رقم الاشتراك" }, env);
+  const q = encodeURIComponent("*" + term + "*");
+  const matches = await db("captains?or=(display_name.ilike." + q + ",telegram_username.ilike." + q + ",public_code.ilike." + q + ")&select=id,public_code,display_name,telegram_username,city&order=created_at.desc&limit=10", env);
+  const rows = [];
+  for (const c of matches) {
+    rows.push([{ text: ("تفعيل 30 يوماً — " + (c.public_code || "") + " " + (c.display_name || c.telegram_username || "كابتن") + " " + (c.city || "")).slice(0, 60), callback_data: "adm:activate:" + c.id }]);
+  }
+  rows.push([{ text: "رجوع", callback_data: "adm:home" }]);
+  return telegram("sendMessage", {
+    chat_id: chatId,
+    text: matches.length ? "نتائج البحث. فعّل فقط بعد التأكد من التحويل:" : "لا توجد نتائج مطابقة.",
+    reply_markup: { inline_keyboard: rows }
+  }, env);
+}
+
+async function adminActivate(chatId, captainId, env) {
+  if (!/^[0-9a-f-]{36}$/i.test(captainId)) return;
+  const found = await db("captains?id=eq." + captainId + "&select=id,telegram_user_id,public_code&limit=1", env);
+  const c = found[0];
+  if (!c) return telegram("sendMessage", { chat_id: chatId, text: "لم يتم العثور على الكابتن." }, env);
+  const subs = await db("subscriptions?captain_id=eq." + c.id + "&select=id&order=created_at.desc&limit=1", env);
+  if (!subs[0]) return telegram("sendMessage", { chat_id: chatId, text: "لا يوجد سجل اشتراك." }, env);
+  const now = new Date();
+  const end = new Date(now.getTime() + 30 * 86400000);
+  await db("subscriptions?id=eq." + subs[0].id, env, {
+    method: "PATCH",
+    body: JSON.stringify({ status: "active", starts_at: now.toISOString(), ends_at: end.toISOString(), payment_confirmed_at: now.toISOString() })
+  });
+  await db("subscription_requests?captain_id=eq." + c.id + "&status=eq.pending", env, {
+    method: "PATCH",
+    body: JSON.stringify({ status: "activated", activated_at: now.toISOString(), activated_by: Number(env.ADMIN_TELEGRAM_USER_ID) })
+  });
+  try {
+    await telegram("sendMessage", {
+      chat_id: c.telegram_user_id,
+      text: "تم تفعيل اشتراكك في دليل المشاوير ✅\nرقم اشتراكك: " + c.public_code + "\nفعال لمدة 30 يوماً حتى " + end.toLocaleDateString("ar-SA")
+    }, env);
+  } catch (e) { console.error("activation_notice_failed", String(e?.message || e).slice(0, 120)); }
+  return telegram("sendMessage", {
+    chat_id: chatId,
+    text: "تم تفعيل " + c.public_code + " لمدة 30 يوماً. ينتهي في " + end.toLocaleDateString("ar-SA"),
+    reply_markup: { inline_keyboard: [[{ text: "لوحة الإدارة", callback_data: "adm:home" }]] }
+  }, env);
+}
+
+async function notifyExpiredTrials(env) {
+  const now = new Date().toISOString();
+  const expired = await db("subscriptions?status=eq.trial&trial_ends_at=lt." + encodeURIComponent(now) + "&trial_expiry_notified_at=is.null&select=id,captain_id&limit=100", env);
+  for (const sub of expired) {
+    const found = await db("captains?id=eq." + sub.captain_id + "&select=telegram_user_id,public_code&limit=1", env);
+    const c = found[0];
+    if (!c) continue;
+    try {
+      await telegram("sendMessage", {
+        chat_id: c.telegram_user_id,
+        text: "انتهت تجربتك المجانية في دليل المشاوير.\nرقم اشتراكك: " + c.public_code + "\nقيمة الاشتراك الشهري 10 ريال.\nللاستمرار، تواصل مع مدار لإتمام التحويل.",
+        reply_markup: { inline_keyboard: [[{ text: "التواصل مع مدار", url: ADMIN_CONTACT_URL }]] },
+        disable_web_page_preview: true
+      }, env);
+      await db("subscriptions?id=eq." + sub.id + "&trial_expiry_notified_at=is.null", env, {
+        method: "PATCH",
+        body: JSON.stringify({ trial_expiry_notified_at: now })
+      });
+    } catch (e) { console.error("trial_notice_failed", sub.id, String(e?.message || e).slice(0, 120)); }
   }
 }
 

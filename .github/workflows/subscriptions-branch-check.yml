@@ -1,0 +1,26 @@
+name: Subscription branch checks
+
+on:
+  pull_request:
+    branches:
+      - feat/bot-trip-delivery
+    paths:
+      - "src/index.js"
+      - "wrangler.toml"
+      - "supabase/migrations/**"
+      - ".github/workflows/subscriptions-branch-check.yml"
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check Worker JavaScript syntax
+        run: node --check src/index.js
+      - name: Check Wrangler TOML syntax
+        run: python -c "import tomllib; tomllib.load(open('wrangler.toml', 'rb'))"
