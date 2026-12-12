@@ -245,6 +245,11 @@ async function saveIncomingMessage(event) {
 
   // Only locally pre-filtered candidates reach the Worker. The Worker performs
   // strict AI review and is the only component allowed to create trip rows.
+  if (process.env.MADAR_INGEST_ENABLED !== "true") {
+    log("candidate_forwarding_disabled_until_worker_deploy", { chat_id: chatId, message_id: messageId });
+    return;
+  }
+
   const candidate = {
     source_id: sourceId,
     telegram_message_id: messageId,
