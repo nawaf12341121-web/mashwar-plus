@@ -78,7 +78,7 @@ async function db(path, env, options = {}) {
 function validCandidate(c) {
   if (!c || typeof c !== "object") return false;
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(c.source_id || ""))) return false;
-  if (!/^\d+$/.test(String(c.telegram_chat_id || ""))) return false;
+  if (!/^-?\d+$/.test(String(c.telegram_chat_id || ""))) return false;
   if (!/^\d+$/.test(String(c.telegram_message_id || ""))) return false;
   if (!/^\d+$/.test(String(c.sender_telegram_user_id || ""))) return false;
   if (!/^[A-Za-z0-9_]{5,32}$/.test(String(c.sender_username || ""))) return false;
