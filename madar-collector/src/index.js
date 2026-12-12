@@ -185,7 +185,7 @@ async function saveIncomingMessage(event) {
     sender_telegram_user_id: senderId,
     message_text: text.slice(0, maxChars),
     message_date: toIsoDate(message.date),
-    classification: "trip_request",
+    classification: "trip",
     processing_status: "received"
   };
 
@@ -201,7 +201,7 @@ async function saveIncomingMessage(event) {
   log("message_stored", {
     chat_id: chatId,
     message_id: messageId,
-    classification: "trip_request",
+    classification: "trip",
     text_length: row.message_text.length
   });
 }
