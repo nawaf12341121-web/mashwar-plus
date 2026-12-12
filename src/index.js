@@ -2,10 +2,11 @@ const CITIES = ["الدمام", "الخبر", "الظهران", "القطيف", 
 const AI_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
     if (request.method === "GET" && url.pathname === "/") {
+      if (env.TELEGRAM_BOT_TOKEN) ctx.waitUntil(ensureTelegramWebhook(env));
       return json({ ok: true, service: "Mashwar Plus", status: "ready", delivery_enabled: env.DELIVERY_ENABLED === "true" });
     }
 
@@ -37,7 +38,10 @@ export default {
   },
 
   async scheduled(controller, env, ctx) {
-    ctx.waitUntil(notifyExpiredTrials(env));
+    ctx.waitUntil(Promise.all([
+      ensureTelegramWebhook(env),
+      notifyExpiredTrials(env)
+    ]));
   }
 };
 
@@ -58,6 +62,25 @@ async function telegram(method, payload, env) {
   const result = await response.json();
   if (!result.ok) throw new Error(result.description || "Telegram API error");
   return result.result;
+}
+
+async function ensureTelegramWebhook(env) {
+  if (!env.TELEGRAM_BOT_TOKEN) {
+    console.error("telegram_webhook_setup_skipped_missing_bot_token");
+    return;
+  }
+  const webhookUrl = env.TELEGRAM_WEBHOOK_URL || "https://mashwar-plus.nawaf12341121.workers.dev/telegram/webhook";
+  const payload = {
+    url: webhookUrl,
+    allowed_updates: ["message", "callback_query"]
+  };
+  if (env.WEBHOOK_SECRET) payload.secret_token = env.WEBHOOK_SECRET;
+  try {
+    await telegram("setWebhook", payload, env);
+    console.log("telegram_webhook_configured", webhookUrl);
+  } catch (error) {
+    console.error("telegram_webhook_setup_failed", String(error?.message || error).slice(0, 180));
+  }
 }
 
 async function db(path, env, options = {}) {
