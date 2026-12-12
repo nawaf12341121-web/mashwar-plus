@@ -21,7 +21,7 @@ import { TelegramClient } from "teleproto";
 import { StringSession } from "teleproto/sessions";
 import { NewMessage } from "teleproto/events";
 
-const required = ["TG_API_ID", "TG_API_HASH", "TG_SESSION", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "MADAR_INGEST_URL", "MADAR_INGEST_SECRET"];
+const required = ["TG_API_ID", "TG_API_HASH", "TG_SESSION", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "MADAR_INGEST_URL"];
 for (const key of required) {
   if (!process.env[key]) throw new Error(`Missing required environment variable: ${key}`);
 }
@@ -259,7 +259,7 @@ async function saveIncomingMessage(event) {
     method: "POST",
     headers: {
       "content-type": "application/json",
-      "X-Madar-Ingest-Secret": process.env.MADAR_INGEST_SECRET
+      "X-Madar-Ingest-Secret": serviceKey
     },
     body: JSON.stringify(candidate),
     signal: AbortSignal.timeout(20_000)
