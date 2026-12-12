@@ -173,8 +173,8 @@ async function resolveMessageSender(message) {
 
 async function saveIncomingMessage(event) {
   const message = event.message;
-  const text = String(message?.message || "").trim();
-  if (!text) return;
+  const text = String(message?.message || "");
+  if (!text.trim()) return;
 
   const eventChatId = event.chatId?.toString?.() ?? null;
   const messageChatId = message.chatId?.toString?.() ?? null;
@@ -211,18 +211,18 @@ async function saveIncomingMessage(event) {
   }
 
   const sender = await resolveMessageSender(message);
-  if (!sender.ok || !sender.username) {
+  if (!sender.ok) {
     log("message_ignored_identity_check", {
       chat_id: chatId,
       message_id: messageId,
-      reason: sender.ok ? "sender_has_no_public_username_for_direct_contact" : sender.reason
+      reason: sender.reason
     });
     return;
   }
 
-  // All non-empty messages from approved sources with a verified public contact username
-  // reach the Worker. The Worker AI decides whether each message is a real customer trip
-  // request; only AI-approved requests can create trip rows.
+  // All non-empty messages from approved sources with a verified PeerUser identity
+  // reach the Worker. Username contacts use t.me; users without usernames use a Telegram-ID deep link.
+  // The Worker AI classifies the original text without rewriting it.
   if (process.env.MADAR_INGEST_ENABLED !== "true") {
     log("candidate_forwarding_disabled_until_worker_deploy", { chat_id: chatId, message_id: messageId });
     return;
@@ -233,8 +233,8 @@ async function saveIncomingMessage(event) {
     telegram_message_id: messageId,
     telegram_chat_id: chatId,
     sender_telegram_user_id: sender.userId,
-    sender_username: sender.username,
-    message_text: text.slice(0, maxChars),
+    sender_username: sender.username || "",
+    message_text: text,
     message_date: toIsoDate(message.date)
   };
 
