@@ -1,6 +1,6 @@
 # Madar Collector
 
-A separate read-only MTProto process for collecting new text messages from public Telegram supergroups that the Madar user account has already joined.
+A separate read-only MTProto process for collecting customer trip and delivery requests from Telegram groups that the Madar account has joined.
 
 ## What it does
 
@@ -9,13 +9,17 @@ A separate read-only MTProto process for collecting new text messages from publi
 - Adds discovered public supergroups to `public.sources` without duplicating existing source rows.
 - Does not join groups, send messages, or reply.
 - Ignores private chats, direct messages, and broadcast channels.
-- Stores incoming text messages from enabled sources in `public.incoming_messages` with `classification = 'pending'` and `processing_status = 'received'`.
+- Applies a conservative Arabic keyword filter locally before storage; only messages with both trip/delivery terms and a clear customer-need phrase are stored.
+- Skips clear driver/service advertisements and messages without a clear request phrase.
+- Stores accepted messages in `public.incoming_messages` with `classification = 'trip_request'` and `processing_status = 'received'`.
 - Uses the existing unique key `(telegram_chat_id, telegram_message_id)` to ignore duplicates.
 - Keeps the Supabase service-role key server-side only.
 
-## Important current limitation
+## Filtering notes
 
-This process is the collection stage only. It does **not yet** classify a message as a confirmed trip, create a row in `trips`, match captains, or deliver a notification through the Mashwar Plus bot. Those are separate downstream steps and must be implemented and tested before the product can be described as fully automated.
+The filter is rule-based and runs locally; it does not call an AI service or add usage costs. It is intentionally conservative: a genuine request written without a recognizable request phrase may be skipped, and wording in group messages can vary. Review test messages and adjust the keyword rules based on real examples before relying on it as a complete classifier.
+
+The collector only filters and stores incoming requests. It does **not yet** create rows in `trips`, match captains, or deliver notifications through the Mashwar Plus bot. Those are separate downstream steps and must be implemented and tested before the product can be described as fully automated.
 
 ## Railway setup
 
