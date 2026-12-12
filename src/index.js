@@ -9,12 +9,14 @@ export default {
       const telegram_setup = env.TELEGRAM_BOT_TOKEN
         ? await ensureTelegramWebhook(env)
         : { ok: false, reason: "missing_telegram_bot_token" };
+      const database_setup = await checkDatabase(env);
       return json({
         ok: true,
         service: "Mashwar Plus",
         status: "ready",
         delivery_enabled: env.DELIVERY_ENABLED === "true",
-        telegram_setup
+        telegram_setup,
+        database_setup
       });
     }
 
@@ -118,6 +120,17 @@ async function ensureTelegramWebhook(env) {
     const message = String(error?.message || error).slice(0, 180);
     console.error("telegram_webhook_setup_failed", message);
     return { ok: false, reason: message };
+  }
+}
+
+async function checkDatabase(env) {
+  try {
+    await db("captains?select=id&limit=1", env);
+    return { ok: true, service: "supabase_rest", reachable: true };
+  } catch (error) {
+    const message = String(error?.message || error).slice(0, 180);
+    console.error("database_health_check_failed", message);
+    return { ok: false, service: "supabase_rest", reason: message };
   }
 }
 
