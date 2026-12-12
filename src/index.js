@@ -138,7 +138,11 @@ async function db(path, env, options = {}) {
   if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
     throw new Error("Missing Supabase Worker secrets");
   }
-  const supabaseKey = env.SUPABASE_SERVICE_ROLE_KEY;
+  const supabaseUrl = String(env.SUPABASE_URL).trim().replace(/\\/+$/, "").replace(/\\/rest\\/v1$/i, "");
+  const supabaseKey = String(env.SUPABASE_SERVICE_ROLE_KEY).trim();
+  if (!/^https:\\/\\//i.test(supabaseUrl) || !supabaseKey) {
+    throw new Error("Invalid Supabase Worker configuration");
+  }
   const headers = {
     apikey: supabaseKey,
     "content-type": "application/json",
@@ -150,7 +154,7 @@ async function db(path, env, options = {}) {
   if (!String(supabaseKey).startsWith("sb_secret_")) {
     headers.authorization = `Bearer ${supabaseKey}`;
   }
-  const response = await fetch(`${env.SUPABASE_URL}/rest/v1/${path}`, {
+  const response = await fetch(`${supabaseUrl}/rest/v1/${String(path).replace(/^\\/+/, "")}`, {
     ...options,
     headers
   });
