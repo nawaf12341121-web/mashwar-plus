@@ -275,11 +275,10 @@ ${messageText}
   }
 }
 
-const ADMIN_TELEGRAM_USER_ID = "9142064515";
 const ADMIN_CONTACT_URL = "https://t.me/madar65";
 
-function isAdmin(id) {
-  return String(id || "") === ADMIN_TELEGRAM_USER_ID;
+function isAdmin(id, env) {
+  return Boolean(env.ADMIN_TELEGRAM_USER_ID) && String(id || "") === String(env.ADMIN_TELEGRAM_USER_ID);
 }
 
 async function handleUpdate(update, env) {
@@ -289,7 +288,7 @@ async function handleUpdate(update, env) {
     const u = m.from;
     if (!u || u.is_bot || m.chat?.type !== "private") return;
 
-    if (isAdmin(u.id) && t.startsWith("/admin")) {
+    if (isAdmin(u.id, env) && t.startsWith("/admin")) {
       const p = t.split(/\s+/);
       if (p[1] === "pending") return adminPending(m.chat.id, Number(p[2] || 0), env);
       if (p[1] === "subscribers") return adminSubscribers(m.chat.id, Number(p[2] || 0), env);
@@ -336,7 +335,7 @@ async function handleUpdate(update, env) {
     const q = update.callback_query;
     const data = q.data || "";
     if (data.startsWith("adm:")) {
-      if (!isAdmin(q.from?.id)) return telegram("answerCallbackQuery", { callback_query_id: q.id, text: "غير مصرح لك." }, env);
+      if (!isAdmin(q.from?.id, env)) return telegram("answerCallbackQuery", { callback_query_id: q.id, text: "غير مصرح لك." }, env);
       await telegram("answerCallbackQuery", { callback_query_id: q.id }, env);
       if (data === "adm:home") return adminHome(q.message.chat.id, env);
       if (data.startsWith("adm:pending:")) return adminPending(q.message.chat.id, Number(data.split(":")[2] || 0), env);
@@ -480,7 +479,7 @@ async function adminActivate(chatId, captainId, env) {
   });
   await db("subscription_requests?captain_id=eq." + c.id + "&status=eq.pending", env, {
     method: "PATCH",
-    body: JSON.stringify({ status: "activated", activated_at: now.toISOString(), activated_by: Number(ADMIN_TELEGRAM_USER_ID) })
+    body: JSON.stringify({ status: "activated", activated_at: now.toISOString(), activated_by: Number(env.ADMIN_TELEGRAM_USER_ID) })
   });
   try {
     await telegram("sendMessage", {
