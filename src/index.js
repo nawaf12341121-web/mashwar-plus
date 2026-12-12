@@ -113,7 +113,7 @@ async function classifyCandidate(messageText, env) {
     ],
     response_format: {
       type: "json_schema",
-      json_schema: { name: "trip_request_review", schema }
+      json_schema: schema
     }
   });
   let value = result?.response ?? result?.result?.response ?? result;
