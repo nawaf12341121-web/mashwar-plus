@@ -122,6 +122,37 @@ function toIsoDate(unixSeconds) {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
+// Conservative, local-only Arabic rules: no external AI service or additional usage cost.
+// Only messages with a clear request for a ride/delivery are stored.
+function normalizeArabic(value) {
+  return String(value || "")
+    .toLowerCase()
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+    .replace(/[أإآ]/g, "ا")
+    .replace(/ى/g, "ي")
+    .replace(/ـ/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function classifyTripRequest(messageText) {
+  const text = normalizeArabic(messageText);
+  if (!text) return { accepted: false, reason: "empty" };
+
+  const serviceWords = /(?:مشوار|مشاوير|توصيل|مندوب|سواق|سائق|نقل|اوبر|كريم)/;
+  if (!serviceWords.test(text)) return { accepted: false, reason: "no_trip_or_delivery_terms" };
+
+  // Clear supply/advertising language is not a customer request.
+  const offerWords = /(?:متوفر|متوفره|متاح|متاحه|عندي سياره|عندي سيارة|لدينا|نستقبل طلبات|اعلان|للتواصل|للحجز|خدمات توصيل|خدمة توصيل|مشاوير يوميه|مشاوير شهرية|مشاوير شهريه|توصيل يومي|توصيل شهري|معي سياره|معي سيارة|جاهز للتوصيل)/;
+  if (offerWords.test(text)) return { accepted: false, reason: "service_offer_or_ad" };
+
+  // Require an explicit need/request phrase to avoid treating every driver ad as a trip.
+  const requestWords = /(?:احتاج|محتاج|محتاجه|ابي|ابغي|ابغى|اريد|ارغب|مطلوب|نحتاج|ابحث عن|ادور على|من يعرف|فيه احد|هل يوجد|احد يوصل|احد يوديني|ممكن احد|ودي اروح|ابي اروح|احتاج توصيل|طلب مشوار|طلب توصيل)/;
+  if (!requestWords.test(text)) return { accepted: false, reason: "no_clear_customer_request" };
+
+  return { accepted: true, reason: "clear_trip_or_delivery_request" };
+}
+
 async function saveIncomingMessage(event) {
   const message = event.message;
   const text = String(message?.message || "").trim();
@@ -132,6 +163,16 @@ async function saveIncomingMessage(event) {
 
   const sourceId = approvedSources.get(String(chatId));
   if (!sourceId) return;
+
+  const classification = classifyTripRequest(text);
+  if (!classification.accepted) {
+    log("message_ignored_by_filter", {
+      chat_id: chatId,
+      message_id: Number(message.id) || null,
+      reason: classification.reason
+    });
+    return;
+  }
 
   const senderId = message.senderId?.toString?.() ?? null;
   const messageId = Number(message.id);
@@ -144,7 +185,7 @@ async function saveIncomingMessage(event) {
     sender_telegram_user_id: senderId,
     message_text: text.slice(0, maxChars),
     message_date: toIsoDate(message.date),
-    classification: "pending",
+    classification: "trip_request",
     processing_status: "received"
   };
 
@@ -160,6 +201,7 @@ async function saveIncomingMessage(event) {
   log("message_stored", {
     chat_id: chatId,
     message_id: messageId,
+    classification: "trip_request",
     text_length: row.message_text.length
   });
 }
