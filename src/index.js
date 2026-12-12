@@ -10,7 +10,7 @@ export default {
     }
 
     if (request.method === "POST" && url.pathname === "/internal/ingest-trip") {
-      if (!env.MADAR_INGEST_SECRET || request.headers.get("X-Madar-Ingest-Secret") !== env.MADAR_INGEST_SECRET) {
+      if (!env.SUPABASE_SERVICE_ROLE_KEY || request.headers.get("X-Madar-Ingest-Secret") !== env.SUPABASE_SERVICE_ROLE_KEY) {
         return new Response("Unauthorized", { status: 401 });
       }
       try {
@@ -199,10 +199,9 @@ async function reviewAndStoreTrip(candidate, env) {
 
   const trips = await db(`trips?incoming_message_id=eq.${incomingId}&select=id,from_city,to_city,trip_type,contact_url&limit=1`, env);
   if (!trips[0]) throw new Error("Trip row was not created");
-  if (env.DELIVERY_ENABLED === "true") {
-    await deliverTrip(trips[0], candidate.message_text, env);
-  }
-  return { accepted: true, trip_id: trips[0].id, delivery_enabled: env.DELIVERY_ENABLED === "true" };
+  const deliveryEnabled = env.DELIVERY_ENABLED === "true" && env.DELIVERY_APPROVED === "true";
+  if (deliveryEnabled) await deliverTrip(trips[0], candidate.message_text, env);
+  return { accepted: true, trip_id: trips[0].id, delivery_enabled: deliveryEnabled };
 }
 
 async function deliverTrip(trip, messageText, env) {
