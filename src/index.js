@@ -233,8 +233,21 @@ async function reviewAndStoreTrip(candidate, env) {
     : `tg://user?id=${encodeURIComponent(String(candidate.sender_telegram_user_id))}`;
   const review = await classifyCandidate(candidate.message_text, env);
 
+  // For a clearly local trip, a single supported city explicitly named in the
+  // message is authoritative for both endpoints. This prevents the model from
+  // hallucinating a different city for an unnamed neighborhood such as
+  // "العزيزية" when the destination names the city.
+  if (review.trip_type === "within_city") {
+    const explicitCities = CITIES.filter(city => candidate.message_text.includes(city));
+    if (explicitCities.length === 1) {
+      review.from_city = explicitCities[0];
+      review.to_city = explicitCities[0];
+      review.from_city_source = "inferred";
+      review.to_city_source = "explicit";
+    }
+  }
+
   // Resolve a missing or contradictory inferred city for clearly local trips.
-  // Never overwrite a city the model identified as explicitly written.
   if (review.trip_type === "within_city") {
     if (
       review.from_city_source === "inferred" &&
