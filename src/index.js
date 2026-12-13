@@ -184,19 +184,21 @@ async function classifyCandidate(messageText, env) {
       is_driver_or_service_ad: { type: "boolean" },
       confidence: { type: "number" },
       from_city: { type: ["string", "null"] },
+      from_city_source: { type: "string", enum: ["explicit", "inferred", "unknown"] },
       from_area: { type: ["string", "null"] },
       to_city: { type: ["string", "null"] },
+      to_city_source: { type: "string", enum: ["explicit", "inferred", "unknown"] },
       to_area: { type: ["string", "null"] },
       trip_type: { type: "string", enum: ["within_city", "between_cities", "monthly", "daily", "unknown"] }
     },
-    required: ["is_clear_customer_request", "is_driver_or_service_ad", "confidence", "from_city", "from_area", "to_city", "to_area", "trip_type"],
+    required: ["is_clear_customer_request", "is_driver_or_service_ad", "confidence", "from_city", "from_city_source", "from_area", "to_city", "to_city_source", "to_area", "trip_type"],
     additionalProperties: false
   };
   const result = await env.AI.run(AI_MODEL, {
     messages: [
       {
         role: "system",
-        content: "أنت مصنّف صارم لرسائل مجموعات تيليجرام في السعودية. صنّف الرسالة فقط. اقبل فقط طلب عميل واضح ومؤكد يريد مشواراً أو توصيلاً لنفسه أو لشخص آخر. ارفض إعلان السائق أو المندوب أو عرض الخدمة، والرسائل العامة، والأسئلة المبهمة، والمزاح، والرسائل المنقولة التي لا يظهر منها طلب حقيقي. لا تستنتج معلومات غير مكتوبة. استخرج المدن والأحياء المذكورة فقط. المدن المدعومة حالياً: الدمام، الخبر، الظهران، القطيف، سيهات، صفوى، رأس تنورة، الجبيل، الأحساء. إذا لم يكن الطلب واضحاً أو تعذر تحديد مدينة الانطلاق والوصول، اجعل is_clear_customer_request=false. إذا كانت الرسالة عرض خدمة اجعل is_driver_or_service_ad=true. confidence من 0 إلى 1. أعد JSON فقط."
+        content: "أنت محلل ذكي لطلبات المشاوير في المنطقة الشرقية بالسعودية. اقرأ الرسالة كاملة وافهم المقصود والسياق، ولا تعتمد على وجود اسم مدينة عند كل طرف حرفياً. اقبل فقط طلب عميل واضح يريد مشواراً أو توصيلاً لنفسه أو لشخص آخر. ارفض عروض السائقين والمندوبين وإعلانات الخدمات والدردشة والأسئلة غير المؤكدة. المدن المدعومة: الدمام، الخبر، الظهران، القطيف، سيهات، صفوى، رأس تنورة، الجبيل، الأحساء. استخرج from_area وto_area من النص. لكل مدينة اكتب مصدرها: explicit إذا ذكرت صراحة، inferred إذا استنتجت بثقة من سياق الرحلة أو معرفة جغرافية موثوقة، unknown إذا لم يمكن تحديدها. لا تخلط بين الأحياء المتشابهة في مدن مختلفة. قاعدة مهمة: في طلب محلي بصيغة من حي إلى معلم/حي، إذا ذُكرت مدينة واحدة بوضوح مع أحد الطرفين وكان الطرف الآخر محلياً في المدينة نفسها، فاستنتج المدينة نفسها للطرف الآخر واجعل trip_type=within_city. مثال: «ابي توصيل من العزيزية الى فنيسيا مول الخبر» = from_area العزيزية، from_city الخبر ومصدرها inferred، to_area فنيسيا مول، to_city الخبر ومصدرها explicit، trip_type within_city. لا تستنتج ذلك إذا ظهرت قرينة على مدينة ثانية أو كان النص يطلب انتقالاً بين مدينتين. إذا ذُكرت مدينتان مختلفتان صراحة فاجعل trip_type=between_cities. إذا لم تذكر أي مدينة ولم توجد قرينة جغرافية موثوقة، لا تخترع مدينة واجعلها null ومصدرها unknown. لا ترفض طلباً واضحاً لمجرد أن مدينة أحد الطرفين غير مكتوبة إذا أمكن استنتاجها بثقة من الطرف الآخر وسياق الرحلة. اجعل is_clear_customer_request=false فقط إذا لم يكن هناك طلب عميل واضح أو تعذر تحديد مسار كافٍ. confidence من 0 إلى 1، واخفضها عند الالتباس. أعد JSON فقط."
       },
       { role: "user", content: messageText }
     ],
@@ -230,6 +232,22 @@ async function reviewAndStoreTrip(candidate, env) {
     ? `https://t.me/${username}`
     : `tg://user?id=${encodeURIComponent(String(candidate.sender_telegram_user_id))}`;
   const review = await classifyCandidate(candidate.message_text, env);
+
+  // Resolve a missing or contradictory inferred city for clearly local trips.
+  // Never overwrite a city the model identified as explicitly written.
+  if (review.trip_type === "within_city") {
+    if (
+      review.from_city_source === "inferred" &&
+      review.to_city_source === "explicit" &&
+      CITIES.includes(review.to_city)
+    ) review.from_city = review.to_city;
+
+    if (
+      review.to_city_source === "inferred" &&
+      review.from_city_source === "explicit" &&
+      CITIES.includes(review.from_city)
+    ) review.to_city = review.from_city;
+  }
   const confidence = Number(review.confidence);
 
   if (
