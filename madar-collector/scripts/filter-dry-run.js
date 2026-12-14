@@ -80,7 +80,7 @@ const counts = { candidate: 0, review: 0, reject: 0, missing_contact: 0, phone_v
 let expectedPass = 0;
 const failures = [];
 
-for (const s of samples) {
+for (const s of unique.values()) {
   const result = classify(s.text);
   const phone = normalizeSaudiPhone(s.phone);
   const hasContact = Boolean(s.username || phone);
@@ -106,7 +106,7 @@ console.log("\nSUMMARY", JSON.stringify({
   unique_texts: unique.size,
   duplicates_detected: duplicateCount,
   expected_classifications_passed: expectedPass,
-  expected_classifications_total: samples.length,
+  expected_classifications_total: unique.size,
   ...counts,
   failures
 }));
