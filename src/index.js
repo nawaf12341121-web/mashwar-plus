@@ -176,7 +176,7 @@ async function db(path, env, options = {}) {
 }
 
 function extractSaudiMobile(messageText) {
-  const matches = String(messageText || "").match(/(?:00966|\+?966|0)?[\s().-]*5(?:[\s().-]*\d){8}/g) || [];
+  const matches = String(messageText || "").match(/(?:^|[^\d])((?:00966|\+?966|0)?[\s().-]*5(?:[\s().-]*\d){8})(?!\d)/g) || [];
   for (const raw of matches) {
     let digits = raw.replace(/\D/g, "");
     if (digits.startsWith("00966")) digits = digits.slice(2);
@@ -421,7 +421,7 @@ async function deliverTrip(trip, messageText, env) {
     try {
       const payload = {
         chat_id: captain.telegram_user_id,
-        text,
+        text: messageText,
         disable_web_page_preview: true
       };
       payload.reply_markup = {
