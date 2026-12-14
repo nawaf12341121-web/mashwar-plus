@@ -350,14 +350,7 @@ async function deliverTrip(trip, messageText, env) {
     return false;
   });
 
-  const text = `🚘 طلب مشوار جديد
-
-${messageText}
-
-📍 من: ${trip.from_city}
-📍 إلى: ${trip.to_city}
-
-للتواصل المباشر مع صاحب الطلب:`;
+  const text = messageText;
   for (const captain of eligible) {
     const reservation = await db("delivery_logs?on_conflict=trip_id,captain_id", env, {
       method: "POST",
