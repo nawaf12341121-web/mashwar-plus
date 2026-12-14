@@ -274,6 +274,26 @@ async function enqueueCandidate(candidate) {
   return row;
 }
 
+async function cleanupExpiredRawMessages() {
+  try {
+    const result = await supabase("rpc/cleanup_expired_ingest_data", {
+      method: "POST",
+      headers: { Prefer: "return=representation" },
+      body: JSON.stringify({})
+    });
+    const row = Array.isArray(result) ? result[0] : result;
+    log("expired_raw_messages_cleaned", {
+      deleted_queue: Number(row?.deleted_queue || 0),
+      deleted_unlinked_messages: Number(row?.deleted_unlinked_messages || 0),
+      retained_published_trip_messages: true
+    });
+  } catch (error) {
+    log("raw_message_cleanup_failed", {
+      error: String(error?.message || error).slice(0, 240)
+    });
+  }
+}
+
 let queueProcessing = false;
 
 async function processPendingQueue() {
@@ -450,7 +470,18 @@ async function main() {
   ready = true;
   log("telegram_connected_read_only", { approved_sources: approvedSources.size });
 
+  // Purge only raw queue rows older than 24h and unlinked raw messages.
+  // Messages referenced by published trips are deliberately retained.
+  await cleanupExpiredRawMessages();
   await processPendingQueue();
+
+  const cleanupTimer = setInterval(() => {
+    cleanupExpiredRawMessages().catch(error => {
+      log("raw_message_cleanup_failed", { error: String(error?.message || error).slice(0, 240) });
+    });
+  }, 60 * 60_000);
+  cleanupTimer.unref?.();
+
   const queueTimer = setInterval(() => {
     processPendingQueue().catch(error => {
       log("queue_poll_failed", { error: String(error?.message || error).slice(0, 240) });
