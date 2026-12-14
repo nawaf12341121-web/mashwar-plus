@@ -231,9 +231,8 @@ async function saveIncomingMessage(event) {
     return;
   }
 
-  // All non-empty messages from approved sources with a verified PeerUser identity
-  // reach the Worker. Username contacts use t.me; users without usernames use a Telegram-ID deep link.
-  // The Worker AI classifies the original text without rewriting it.
+  // Persist every verified candidate before attempting the Worker review.
+  // This durable outbox prevents transient Worker/AI/DB errors from losing messages.
   if (process.env.MADAR_INGEST_ENABLED !== "true") {
     log("candidate_forwarding_disabled_until_worker_deploy", { chat_id: chatId, message_id: messageId });
     return;
@@ -249,29 +248,143 @@ async function saveIncomingMessage(event) {
     message_date: toIsoDate(message.date)
   };
 
-  const response = await fetch(process.env.MADAR_INGEST_URL, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "X-Madar-Ingest-Secret": serviceKey
-    },
-    body: JSON.stringify(candidate),
-    signal: AbortSignal.timeout(20_000)
-  });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(`Trip review endpoint returned ${response.status}`);
-  }
-
-  log("candidate_reviewed", {
+  const queued = await enqueueCandidate(candidate);
+  log("candidate_saved_to_durable_queue", {
     chat_id: chatId,
     message_id: messageId,
-    sender_verified: true,
-    accepted: result.accepted === true,
-    reason: result.reason || null,
-    trip_id: result.trip_id || null,
-    delivery_enabled: result.delivery_enabled === true
+    queue_status: queued.status
   });
+  await processPendingQueue();
+}
+
+async function enqueueCandidate(candidate) {
+  const inserted = await supabase("ingest_queue?on_conflict=telegram_chat_id,telegram_message_id", {
+    method: "POST",
+    headers: { Prefer: "resolution=ignore-duplicates,return=representation" },
+    body: JSON.stringify([candidate])
+  });
+  let row = inserted?.[0];
+  if (!row) {
+    const existing = await supabase(
+      `ingest_queue?telegram_chat_id=eq.${encodeURIComponent(candidate.telegram_chat_id)}&telegram_message_id=eq.${encodeURIComponent(candidate.telegram_message_id)}&select=id,status,attempts,next_attempt_at&limit=1`
+    );
+    row = existing?.[0];
+  }
+  if (!row) throw new Error("Could not persist candidate in ingest queue");
+  return row;
+}
+
+let queueProcessing = false;
+
+async function processPendingQueue() {
+  if (queueProcessing || shuttingDown) return;
+  queueProcessing = true;
+  try {
+    const due = await supabase(
+      `ingest_queue?status=eq.pending&next_attempt_at=lte.${encodeURIComponent(new Date().toISOString())}&select=id,source_id,telegram_message_id,telegram_chat_id,sender_telegram_user_id,sender_username,message_text,message_date,attempts&order=created_at.asc&limit=10`
+    );
+    for (const row of due || []) {
+      await processQueueRow(row);
+    }
+  } catch (error) {
+    log("queue_poll_failed", { error: String(error?.message || error).slice(0, 240) });
+  } finally {
+    queueProcessing = false;
+  }
+}
+
+async function processQueueRow(candidate) {
+  try {
+    const response = await fetch(process.env.MADAR_INGEST_URL, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "X-Madar-Ingest-Secret": serviceKey
+      },
+      body: JSON.stringify(candidate),
+      signal: AbortSignal.timeout(20_000)
+    });
+    const body = await response.text();
+    let result = {};
+    try { result = body ? JSON.parse(body) : {}; } catch {}
+
+    if (response.ok) {
+      await supabase(`ingest_queue?id=eq.${encodeURIComponent(candidate.id)}`, {
+        method: "PATCH",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({
+          status: "processed",
+          processed_at: new Date().toISOString(),
+          message_text: "",
+          sender_username: null,
+          last_error: null
+        })
+      });
+      log("candidate_reviewed", {
+        chat_id: candidate.telegram_chat_id,
+        message_id: candidate.telegram_message_id,
+        sender_verified: true,
+        accepted: result.accepted === true,
+        reason: result.reason || null,
+        trip_id: result.trip_id || null,
+        delivery_enabled: result.delivery_enabled === true
+      });
+      return;
+    }
+
+    const errorText = `HTTP ${response.status}: ${body.slice(0, 240)}`;
+    if (response.status >= 500 || response.status === 429) {
+      const attempts = Number(candidate.attempts || 0) + 1;
+      const delayMs = Math.min(15 * 60_000, 5_000 * (2 ** Math.min(attempts, 8)));
+      await supabase(`ingest_queue?id=eq.${encodeURIComponent(candidate.id)}`, {
+        method: "PATCH",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({
+          attempts,
+          next_attempt_at: new Date(Date.now() + delayMs).toISOString(),
+          last_error: errorText
+        })
+      });
+      log("candidate_review_retry_scheduled", {
+        chat_id: candidate.telegram_chat_id,
+        message_id: candidate.telegram_message_id,
+        status: response.status,
+        attempts,
+        retry_in_ms: delayMs
+      });
+      return;
+    }
+
+    await supabase(`ingest_queue?id=eq.${encodeURIComponent(candidate.id)}`, {
+      method: "PATCH",
+      headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({ status: "failed", attempts: Number(candidate.attempts || 0) + 1, last_error: errorText })
+    });
+    log("candidate_review_permanently_failed", {
+      chat_id: candidate.telegram_chat_id,
+      message_id: candidate.telegram_message_id,
+      status: response.status
+    });
+  } catch (error) {
+    const attempts = Number(candidate.attempts || 0) + 1;
+    const delayMs = Math.min(15 * 60_000, 5_000 * (2 ** Math.min(attempts, 8)));
+    await supabase(`ingest_queue?id=eq.${encodeURIComponent(candidate.id)}`, {
+      method: "PATCH",
+      headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({
+        attempts,
+        next_attempt_at: new Date(Date.now() + delayMs).toISOString(),
+        last_error: String(error?.message || error).slice(0, 240)
+      })
+    });
+    log("candidate_review_retry_scheduled", {
+      chat_id: candidate.telegram_chat_id,
+      message_id: candidate.telegram_message_id,
+      attempts,
+      retry_in_ms: delayMs,
+      reason: "network_or_processing_error"
+    });
+  }
 }
 
 const server = http.createServer((req, res) => {
@@ -336,6 +449,14 @@ async function main() {
 
   ready = true;
   log("telegram_connected_read_only", { approved_sources: approvedSources.size });
+
+  await processPendingQueue();
+  const queueTimer = setInterval(() => {
+    processPendingQueue().catch(error => {
+      log("queue_poll_failed", { error: String(error?.message || error).slice(0, 240) });
+    });
+  }, 30_000);
+  queueTimer.unref?.();
 
   const refreshTimer = setInterval(async () => {
     try {
