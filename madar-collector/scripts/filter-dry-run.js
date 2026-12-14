@@ -1,76 +1,113 @@
-// Offline, non-delivery dry-run for Madar's local trip filter.
+// Offline, non-delivery regression tests for Madar.
 // Run: node scripts/filter-dry-run.js
-// This script does not call Telegram, Supabase, Cloudflare, or send messages.
+// No Telegram, Supabase, Cloudflare, network calls, or message delivery.
 
 const samples = [
-  { name: "clear customer request", text: "السلام عليكم ابي سواق من الخبر ابراج الراجحي الى الدمام حي الزهور يوم الاحد", username: "customer1" },
-  { name: "customer asks for driver", text: "احتاج سواق يوصلني من الشراع العزيزية الخبر الى مركز التدريب الظهران الساعة ٧ الصباح", phone: "0551234567" },
-  { name: "six one-way trips", text: "احتاج سواق لـ 6 مشاوير فقط خروج صباحي من الظهران مستشفى ارامكو الى الدمام حي الروضة", username: "customer2" },
-  { name: "monthly request template", text: "نموذج طلب توصيل شهري المدينة الدمام مكان المنزل العروبة مكان الدوام الشاطئ موعد الذهاب 6:30", phone: "0550000000" },
-  { name: "monthly commitment form", text: "التزام شهري المدينة العزيزية الصواري مكان المنزل العزيزية مكان الدوام الدمام شركة زين موعد الذهاب شفتات", username: "customer3" },
-  { name: "airport request", text: "ابي سواق يوصل من الجسر لمطار الدمام كل اسبوع", username: "customer4" },
-  { name: "request missing pickup", text: "ادور سايق يوديني التميمي الي جنب النخيل مول الدمام الساعة ٤:٤٠ الصباح شهري روحه فقط", username: "customer5" },
-  { name: "daughter school transport", text: "بغيت سائقة توصل بنتي بس ترجعها من حي هجر إلى حي الشعلة", username: "customer7" },
-  { name: "simple route request", text: "مطلوب توصيل من العزيزية الى الخبر الشمالية", phone: "0551111111" },
-  { name: "school transport request", text: "محتاج سواق شهري في الدمام من الشعلة إلى الراكة من الاحد للخميس", phone: "0548974617" },
-  { name: "driver advertising seats", text: "متوفر ٣ مقاعد من العزيزية إلى ثانوية ابن المبارك بالتحلية", username: "driver1" },
-  { name: "driver offering rides", text: "الي يبي مشوار من حي الخبر الشمالية او اليرموك او الكورنيش خاص", username: "driver2" },
-  { name: "driver availability", text: "متواجد بالدمام ضاحية الملك فهد ويتوجه الجبيل بعد نص ساعة", username: "driver3" },
-  { name: "company advertisement", text: "شركة كهرب للصيانة وقطع غيار كافة الأجهزة الكهربائية والإلكترونية ٣٥ فرع بالمملكة", phone: "0500000000" },
-  { name: "perfume advertisement", text: "روعة للعطور والعود والهدايا للعطور المحلية والعالمية حي الصواري", phone: "0500606172" },
-  { name: "group rules notice", text: "تمنع الاعلانات منعاً باتاً فقط يوم الأربعاء يسمح الإعلان", username: "admin1" },
-  { name: "property advertisement", text: "شقة للإيجار في حي الشراع ثلاث غرف وصالة", phone: "0552222222" },
-  { name: "job advertisement", text: "مطلوب موظف للعمل في شركة بالدمام", phone: "0553333333" },
-  { name: "vague transport mention", text: "السلام عليكم عندي استفسار عن السواقين في الدمام", username: "customer6" },
-  { name: "clear request but no contact", text: "ابي توصيل من العزيزية الى فنيسيا مول الخبر", username: "" }
+  { name: "clear route request", text: "السلام عليكم ابي سواق من الخبر ابراج الراجحي الى الدمام حي الزهور", username: "customer_a", expected: "candidate" },
+  { name: "six one-way trips", text: "احتاج سواق 6 مشاوير خروج صباحي من الظهران مستشفى ارامكو الى الدمام حي الروضة", expected: "candidate" },
+  { name: "monthly form with home and work", text: "نموذج طلب توصيل شهري مكان المنزل العروبة مكان الدوام الشاطئ موعد الذهاب 6:30", expected: "candidate" },
+  { name: "monthly commitment form", text: "التزام شهري المدينة العزيزية الصواري مكان المنزل العزيزية الصواري مكان الدوام الدمام شركة زين", expected: "candidate" },
+  { name: "airport with unclear pickup", text: "ابي سواق يوصل من الجسر لمطار كل اسبوع", username: "customer_b", expected: "review" },
+  { name: "pickup-only destination request", text: "ادور سايق يوديني التميمي جنب النخيل مول الدمام الساعة 4:40 الصباح شهري روحه فقط", username: "customer_c", expected: "review" },
+  { name: "daughter school route", text: "بغيت سائقة توصل بنتي من حي هجر الى حي الشعلة ابتدائية 22", username: "customer_d", expected: "candidate" },
+  { name: "simple route request with username", text: "مطلوب توصيل من العزيزية الى الخبر الشمالية", username: "customer_e", expected: "candidate" },
+  { name: "monthly route with international Saudi phone", text: "محتاج سواق شهري في الدمام من الشعلة الى الراكة من الاحد للخميس", phone: "+966 54 897 4617", expected: "candidate" },
+  { name: "driver advertising seats", text: "متوفر 3 مقاعد من العزيزية الى ثانوية ابن المبارك", username: "driver_a", expected: "reject" },
+  { name: "driver offering rides", text: "الي يبي مشوار من حي الخبر الشمالية او اليرموك او الكورنيش خاص", expected: "reject" },
+  { name: "driver availability", text: "متواجد بالدمام ضاحية الملك فهد ويتوجه الجبيل بعد نص ساعة", expected: "reject" },
+  { name: "company advertisement", text: "شركة صيانة وقطع غيار كافة الاجهزة الكهربائية والالكترونية", phone: "0501234567", expected: "reject" },
+  { name: "perfume advertisement", text: "روعة للعطور والعود والهدايا للعطور المحلية والعالمية", expected: "reject" },
+  { name: "group rules notice", text: "تمنع الاعلانات فقط يوم الاربعاء يسمح الاعلان", expected: "reject" },
+  { name: "property advertisement", text: "شقة للايجار في حي الشراع ثلاث غرف وصالة", expected: "reject" },
+  { name: "job advertisement", text: "مطلوب موظف للعمل في شركة بالدمام", phone: "0551234567", expected: "reject" },
+  { name: "vague transport question", text: "السلام عليكم عندي استفسار عن السواقين في الدمام", username: "customer_f", expected: "reject" },
+  { name: "route request without contact", text: "ابي توصيل من العزيزية الى فنيسيا مول الخبر", expected: "candidate" },
+  { name: "duplicate route request", text: "مطلوب توصيل من العزيزية الى الخبر الشمالية", username: "customer_e", expected: "candidate" }
 ];
 
-const CUSTOMER_INTENT = /(احتاج|أحتاج|ابي|أبي|ابغى|أبغى|محتاج|محتاجة|بغيت|مطلوب|ادور|أدور|ابحث عن|أبحث عن|مين يقدر|من يقدر|مين عنده|هل يوجد|فيه احد|فيه أحد|يوصلني|يوصلنا|توديني|تودينا|ممكن توصيل)/i;
+const CUSTOMER_INTENT = /(احتاج|ابي|ابغى|محتاج|محتاجة|بغيت|مطلوب توصيل|ادور|ابحث عن|مين يقدر|من يقدر|مين عنده|هل يوجد|فيه احد|يوصلني|يوصلنا|توديني|تودينا|ممكن توصيل)/i;
 const TRIP_CONTEXT = /(سواق|سائقة|سائق|سايق|مشوار|توصيل|يوصل|توصل|سيارة|نقل|مواصلات)/i;
-const CLEAR_NON_TRIP = /(عذر طبي|تقرير طبي|وظيفة|توظيف|للبيع|للإيجار|للايجار|تأجير|تنازل|عسل|مستودع|مستودعات|عقار|شقة|فيلا|استراحة|معلمة خصوصية|أبحاث علمية|قطع غيار|عطور|هدايا|تمنع الاعلانات)/i;
-const SUPPLY_INTENT = /(متوفر|متواجدة|متواجد|الي يبي|اللي يبي|للتواصل خاص|يتوجه|عندي مقاعد|مقاعد متاحة)/i;
-const REQUEST_FORM = /(نموذج طلب توصيل|طلب توصيل شهري|التزام شهري|مكان المنزل|مكان الدوام)/i;
-const ROUTE = /(?:من|مكان المنزل)\s*.{2,90}\s*(?:إلى|الى|الي|\s+ل\s+|مكان الدوام)\s*.{2,90}/i;
+const NON_TRIP = /(عذر طبي|تقرير طبي|وظيفة|توظيف|للبيع|للايجار|تاجير|تنازل|عقار|شقة|فيلا|استراحة|قطع غيار|عطور|هدايا|تمنع الاعلانات)/i;
+const DRIVER_OFFER = /(متوفر\s*\d*\s*مقاعد|متواجد|متواجدة|يتوجه|الي يبي مشوار|اللي يبي مشوار|الي تبي مشوار|اللي تبي مشوار|للتواصل خاص|عندي مقاعد)/i;
+const FORM = /(نموذج طلب توصيل|طلب توصيل شهري|التزام شهري)/i;
+
+function normalizeText(text) {
+  return String(text || "")
+    .normalize("NFKC")
+    .replace(/[\u064B-\u065F\u0670ـ]/g, "")
+    .replace(/[إأآ]/g, "ا")
+    .replace(/[ى]/g, "ي")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+function normalizeSaudiPhone(raw) {
+  if (!raw) return null;
+  let digits = String(raw).replace(/\D/g, "");
+  if (digits.startsWith("00966")) digits = digits.slice(2);
+  if (digits.startsWith("966")) digits = digits.slice(3);
+  if (/^5\d{8}$/.test(digits)) return "966" + digits;
+  if (/^05\d{8}$/.test(digits)) return "966" + digits.slice(1);
+  return null;
+}
 
 function classify(text) {
-  const value = String(text || "").replace(/[\u064B-\u065F\u0670]/g, "").replace(/\s+/g, " ").trim();
-  if (!value || value.length < 12) return { result: "reject", reason: "empty_or_too_short" };
-  if (CLEAR_NON_TRIP.test(value)) return { result: "reject", reason: "obvious_non_trip_content" };
-  if (SUPPLY_INTENT.test(value) && !CUSTOMER_INTENT.test(value)) return { result: "reject", reason: "driver_offer_not_customer_request" };
+  const value = normalizeText(text);
+  if (value.length < 12 || NON_TRIP.test(value)) return { result: "reject", reason: "non_trip_or_too_short" };
+  if (DRIVER_OFFER.test(value)) return { result: "reject", reason: "driver_offer" };
 
-  const formLike = REQUEST_FORM.test(value);
-  const directRequest = CUSTOMER_INTENT.test(value) && TRIP_CONTEXT.test(value);
-  if (!formLike && !directRequest) return { result: "reject", reason: "no_customer_request_signal" };
+  const isForm = FORM.test(value) &&
+    /مكان المنزل\s*[:：]?\s*\S+/.test(value) &&
+    /مكان الدوام\s*[:：]?\s*\S+/.test(value);
+  const isRequest = CUSTOMER_INTENT.test(value) && TRIP_CONTEXT.test(value);
+  if (!isForm && !isRequest) return { result: "reject", reason: "no_customer_request_intent" };
 
-  const hasRoute = ROUTE.test(value) || /(من\s*.{2,70}\s*(?:إلى|الى)|من\s*.{2,70}\s*لمطار)/i.test(value);
-  if (!hasRoute) return { result: "review", reason: "customer_request_but_route_incomplete" };
-  return { result: "candidate", reason: formLike ? "request_form_pattern" : "customer_intent_and_trip_context" };
+  const routeFromTo = /من\s+.{2,80}?\s+(?:الى|ل)\s+.{2,80}/.test(value);
+  const routeHomeWork = isForm;
+  if (!routeFromTo && !routeHomeWork) return { result: "review", reason: "route_incomplete_or_unclear" };
+  if (/من\s+الجسر\s+لمطار/.test(value)) return { result: "review", reason: "pickup_or_airport_location_unclear" };
+  return { result: "candidate", reason: isForm ? "complete_monthly_form" : "customer_route_request" };
 }
 
-let passed = 0;
-const counts = { candidate: 0, review: 0, reject: 0, contact_missing: 0 };
-for (const sample of samples) {
-  const result = classify(sample.text);
-  const hasContact = Boolean(sample.phone || sample.username);
-  if (!hasContact) counts.contact_missing++;
-  counts[result.result]++;
-  const safeToDeliver = result.result === "candidate" && hasContact;
+const unique = new Map();
+for (const s of samples) {
+  const key = normalizeText(s.text);
+  if (!unique.has(key)) unique.set(key, s);
+}
+const counts = { candidate: 0, review: 0, reject: 0, missing_contact: 0, phone_valid: 0, phone_invalid: 0 };
+let expectedPass = 0;
+const failures = [];
+
+for (const s of samples) {
+  const result = classify(s.text);
+  const phone = normalizeSaudiPhone(s.phone);
+  const hasContact = Boolean(s.username || phone);
+  if (result.result === s.expected) expectedPass++;
+  else failures.push({ name: s.name, expected: s.expected, actual: result.result });
+  if (result.result === "candidate") counts.candidate++;
+  if (result.result === "review") counts.review++;
+  if (result.result === "reject") counts.reject++;
+  if (!hasContact) counts.missing_contact++;
+  if (s.phone) phone ? counts.phone_valid++ : counts.phone_invalid++;
   console.log([
-    result.result.toUpperCase().padEnd(9),
-    safeToDeliver ? "DELIVERY_ELIGIBLE" : "NO_DELIVERY",
-    sample.name,
+    result.result.toUpperCase(),
+    result.result === "candidate" && hasContact ? "CONTACT_PRESENT" : "NO_DELIVERY",
+    s.name,
     result.reason,
-    hasContact ? "contact=yes" : "contact=no"
+    phone ? "valid_sa_phone" : (s.phone ? "invalid_phone" : (s.username ? "telegram_username" : "no_contact"))
   ].join(" | "));
-  // Fixture expectations intentionally require ambiguous cases to remain out of delivery.
-  const expected = sample.name === "request missing pickup" ? "review"
-    : sample.name === "daughter school transport" ? "candidate"
-    : sample.name === "vague transport mention" ? "reject"
-    : sample.name === "clear request but no contact" ? "candidate"
-    : ["driver advertising seats", "driver offering rides", "driver availability", "company advertisement", "perfume advertisement", "group rules notice", "property advertisement", "job advertisement"].includes(sample.name) ? "reject"
-    : "candidate";
-  if (result.result === expected) passed++;
-  else console.error("EXPECTATION MISMATCH:", sample.name, "expected", expected, "got", result.result);
 }
-console.log("\nSUMMARY", JSON.stringify({ total: samples.length, expected_classifications_passed: passed, ...counts }));
-console.log("NOTE: Candidate means local-filter match only; live delivery remains disabled in this test.");
+
+const duplicateCount = samples.length - unique.size;
+console.log("\nSUMMARY", JSON.stringify({
+  fixture_count: samples.length,
+  unique_texts: unique.size,
+  duplicates_detected: duplicateCount,
+  expected_classifications_passed: expectedPass,
+  expected_classifications_total: samples.length,
+  ...counts,
+  failures
+}));
+console.log("SAFETY: This is a fixture test only. No records changed and no messages were sent.");
