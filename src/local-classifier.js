@@ -4,7 +4,8 @@ const CITY_ALIASES = [
   ["الدمام", "الدمام"], ["الخبر", "الخبر"], ["الظهران", "الظهران"],
   ["القطيف", "القطيف"], ["سيهات", "سيهات"], ["صفوى", "صفوى"],
   ["راس تنوره", "رأس تنورة"], ["راس تنورة", "رأس تنورة"],
-  ["الجبيل", "الجبيل"], ["الاحساء", "الأحساء"]
+  ["الجبيل", "الجبيل"], ["الاحساء", "الأحساء"],
+  ["دمام", "الدمام"], ["خبر", "الخبر"], ["ظهران", "الظهران"], ["قطيف", "القطيف"], ["جبيل", "الجبيل"]
 ];
 
 export function normalizeTripText(input) {
@@ -96,7 +97,7 @@ export function classifyCandidateLocal(messageText) {
     if (fromCities.length === 1) { fromCity = fromCities[0]; fromSource = "explicit"; }
     if (toCities.length === 1) { toCity = toCities[0]; toSource = "explicit"; }
     const all = cityMatches(value);
-    if (!fromCity && !toCity) return rejectResult();
+    if (!fromCity && !toCity && all.length !== 1) return rejectResult();
     if (all.length === 1) {
       fromCity = toCity = all[0];
       if (fromSource === "unknown") fromSource = "inferred";
