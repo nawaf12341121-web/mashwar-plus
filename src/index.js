@@ -333,7 +333,7 @@ async function reviewAndStoreTrip(candidate, env) {
       contact_user_id: candidate.sender_telegram_user_id,
       contact_username: username,
       contact_url: contactUrl,
-      contact_available: true,
+      contact_available: Boolean(username),
       status: "active"
     }])
   });
