@@ -29,10 +29,10 @@ const TRIP_CONTEXT = /(سواق|سائق|سايق|مشوار|توصيل|يوصل
 const CLEAR_NON_TRIP = /(عذر طبي|تقرير طبي|وظيفة|توظيف|للبيع|للإيجار|للايجار|تأجير|تنازل|عسل|مستودع|مستودعات|عقار|شقة|فيلا|استراحة|معلمة خصوصية|أبحاث علمية|قطع غيار|عطور|هدايا|تمنع الاعلانات)/i;
 const SUPPLY_INTENT = /(متوفر|متواجدة|متواجد|الي يبي|اللي يبي|للتواصل خاص|يتوجه|عندي مقاعد|مقاعد متاحة)/i;
 const REQUEST_FORM = /(نموذج طلب توصيل|طلب توصيل شهري|التزام شهري|مكان المنزل|مكان الدوام)/i;
-const ROUTE = /(?:من|مكان المنزل)\\s*.{2,90}\\s*(?:إلى|الى|مكان الدوام)\\s*.{2,90}/i;
+const ROUTE = /(?:من|مكان المنزل)\s*.{2,90}\s*(?:إلى|الى|مكان الدوام)\s*.{2,90}/i;
 
 function classify(text) {
-  const value = String(text || "").replace(/[\\u064B-\\u065F\\u0670]/g, "").replace(/\\s+/g, " ").trim();
+  const value = String(text || "").replace(/[\u064B-\u065F\u0670]/g, "").replace(/\s+/g, " ").trim();
   if (!value || value.length < 12) return { result: "reject", reason: "empty_or_too_short" };
   if (CLEAR_NON_TRIP.test(value)) return { result: "reject", reason: "obvious_non_trip_content" };
   if (SUPPLY_INTENT.test(value) && !CUSTOMER_INTENT.test(value)) return { result: "reject", reason: "driver_offer_not_customer_request" };
@@ -41,7 +41,7 @@ function classify(text) {
   const directRequest = CUSTOMER_INTENT.test(value) && TRIP_CONTEXT.test(value);
   if (!formLike && !directRequest) return { result: "reject", reason: "no_customer_request_signal" };
 
-  const hasRoute = ROUTE.test(value) || /(من\\s*.{2,70}\\s*(?:إلى|الى)|من\\s*.{2,70}\\s*لمطار)/i.test(value);
+  const hasRoute = ROUTE.test(value) || /(من\s*.{2,70}\s*(?:إلى|الى)|من\s*.{2,70}\s*لمطار)/i.test(value);
   if (!hasRoute) return { result: "review", reason: "customer_request_but_route_incomplete" };
   return { result: "candidate", reason: formLike ? "request_form_pattern" : "customer_intent_and_trip_context" };
 }
@@ -70,5 +70,5 @@ for (const sample of samples) {
   if (result.result === expected) passed++;
   else console.error("EXPECTATION MISMATCH:", sample.name, "expected", expected, "got", result.result);
 }
-console.log("\\nSUMMARY", JSON.stringify({ total: samples.length, expected_classifications_passed: passed, ...counts }));
+console.log("\nSUMMARY", JSON.stringify({ total: samples.length, expected_classifications_passed: passed, ...counts }));
 console.log("NOTE: Candidate means local-filter match only; live delivery remains disabled in this test.");
