@@ -64,7 +64,8 @@ for (const sample of samples) {
   ].join(" | "));
   // Fixture expectations intentionally require ambiguous cases to remain out of delivery.
   const expected = sample.name === "request missing pickup" ? "review"
-    : sample.name === "daughter school transport" ? "candidate"\n    : sample.name === "vague transport mention" ? "reject"
+    : sample.name === "daughter school transport" ? "candidate"
+    : sample.name === "vague transport mention" ? "reject"
     : sample.name === "clear request but no contact" ? "candidate"
     : ["driver advertising seats", "driver offering rides", "driver availability", "company advertisement", "perfume advertisement", "group rules notice", "property advertisement", "job advertisement"].includes(sample.name) ? "reject"
     : "candidate";
