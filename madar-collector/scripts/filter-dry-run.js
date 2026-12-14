@@ -11,6 +11,7 @@ const samples = [
   { name: "pickup-only destination request", text: "ادور سايق يوديني التميمي جنب النخيل مول الدمام الساعة 4:40 الصباح شهري روحه فقط", username: "customer_c", expected: "review" },
   { name: "daughter school route", text: "بغيت سائقة توصل بنتي من حي هجر الى حي الشعلة ابتدائية 22", username: "customer_d", expected: "candidate" },
   { name: "simple route request with username", text: "مطلوب توصيل من العزيزية الى الخبر الشمالية", username: "customer_e", expected: "candidate" },
+  { name: "colloquial route using destination lam", text: "ابي سواق من العزيزية للخبر", username: "customer_g", expected: "candidate" },
   { name: "monthly route with international Saudi phone", text: "محتاج سواق شهري في الدمام من الشعلة الى الراكة من الاحد للخميس", phone: "+966 54 897 4617", expected: "candidate" },
   { name: "driver advertising seats", text: "متوفر 3 مقاعد من العزيزية الى ثانوية ابن المبارك", username: "driver_a", expected: "reject" },
   { name: "driver offering rides", text: "الي يبي مشوار من حي الخبر الشمالية او اليرموك او الكورنيش خاص", expected: "reject" },
@@ -64,7 +65,7 @@ function classify(text) {
   const isRequest = CUSTOMER_INTENT.test(value) && TRIP_CONTEXT.test(value);
   if (!isForm && !isRequest) return { result: "reject", reason: "no_customer_request_intent" };
 
-  const routeFromTo = /من\s+.{2,80}?\s+(?:الي|ل)\s+.{2,80}/.test(value);
+  const routeFromTo = /من\s+.{2,80}?\s+(?:الي\s+|ل\s*).{2,80}/.test(value);
   const routeHomeWork = isForm;
   if (!routeFromTo && !routeHomeWork) return { result: "review", reason: "route_incomplete_or_unclear" };
   if (/من\s+الجسر\s+لمطار/.test(value)) return { result: "review", reason: "pickup_or_airport_location_unclear" };
