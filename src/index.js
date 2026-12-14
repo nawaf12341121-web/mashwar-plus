@@ -379,7 +379,7 @@ async function reviewAndStoreTrip(candidate, env) {
   } catch (error) {
     const detail = String(error?.message || error).slice(0, 240);
     console.error("trip_review_stage_failed", JSON.stringify({ stage, error: detail }));
-    const tagged = new Error(`${stage}_failed`);
+    const tagged = new Error(`${stage}_failed: ${detail}`);
     tagged.stage = stage;
     throw tagged;
   }
