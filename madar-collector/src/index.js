@@ -316,7 +316,7 @@ async function processPendingQueue() {
   queueProcessing = true;
   try {
     const due = await supabase(
-      `ingest_queue?status=eq.pending&next_attempt_at=lte.${encodeURIComponent(new Date().toISOString())}&select=id,source_id,telegram_message_id,telegram_chat_id,sender_telegram_user_id,sender_username,message_text,message_date,attempts&order=created_at.asc&limit=10`
+      `ingest_queue?status=eq.pending&next_attempt_at=lte.${encodeURIComponent(new Date().toISOString())}&select=id,source_id,telegram_message_id,telegram_chat_id,sender_telegram_user_id,sender_username,message_text,message_date,attempts&order=created_at.desc&limit=10`
     );
     for (const row of due || []) {
       await processQueueRow(row);
