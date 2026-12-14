@@ -315,6 +315,8 @@ async function processQueueRow(candidate) {
         body: JSON.stringify({
           status: "processed",
           processed_at: new Date().toISOString(),
+          message_text: "",
+          sender_username: null,
           last_error: null
         })
       });
