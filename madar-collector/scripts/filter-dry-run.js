@@ -37,7 +37,7 @@ function classify(text) {
   if (CLEAR_NON_TRIP.test(value)) return { result: "reject", reason: "obvious_non_trip_content" };
   if (SUPPLY_INTENT.test(value) && !CUSTOMER_INTENT.test(value)) return { result: "reject", reason: "driver_offer_not_customer_request" };
 
-  const formLike = REQUEST_FORM.test(value) && TRIP_CONTEXT.test(value);
+  const formLike = REQUEST_FORM.test(value);
   const directRequest = CUSTOMER_INTENT.test(value) && TRIP_CONTEXT.test(value);
   if (!formLike && !directRequest) return { result: "reject", reason: "no_customer_request_signal" };
 
