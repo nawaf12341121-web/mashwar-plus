@@ -10,6 +10,7 @@ const samples = [
   { name: "monthly commitment form", text: "التزام شهري المدينة العزيزية الصواري مكان المنزل العزيزية مكان الدوام الدمام شركة زين موعد الذهاب شفتات", username: "customer3" },
   { name: "airport request", text: "ابي سواق يوصل من الجسر لمطار الدمام كل اسبوع", username: "customer4" },
   { name: "request missing pickup", text: "ادور سايق يوديني التميمي الي جنب النخيل مول الدمام الساعة ٤:٤٠ الصباح شهري روحه فقط", username: "customer5" },
+  { name: "daughter school transport", text: "بغيت سائقة توصل بنتي بس ترجعها من حي هجر إلى حي الشعلة", username: "customer7" },
   { name: "simple route request", text: "مطلوب توصيل من العزيزية الى الخبر الشمالية", phone: "0551111111" },
   { name: "school transport request", text: "محتاج سواق شهري في الدمام من الشعلة إلى الراكة من الاحد للخميس", phone: "0548974617" },
   { name: "driver advertising seats", text: "متوفر ٣ مقاعد من العزيزية إلى ثانوية ابن المبارك بالتحلية", username: "driver1" },
@@ -25,7 +26,7 @@ const samples = [
 ];
 
 const CUSTOMER_INTENT = /(احتاج|أحتاج|ابي|أبي|ابغى|أبغى|محتاج|محتاجة|بغيت|مطلوب|ادور|أدور|ابحث عن|أبحث عن|مين يقدر|من يقدر|مين عنده|هل يوجد|فيه احد|فيه أحد|يوصلني|يوصلنا|توديني|تودينا|ممكن توصيل)/i;
-const TRIP_CONTEXT = /(سواق|سائق|سايق|مشوار|توصيل|يوصل|سيارة|نقل|مواصلات)/i;
+const TRIP_CONTEXT = /(سواق|سائقة|سائق|سايق|مشوار|توصيل|يوصل|توصل|سيارة|نقل|مواصلات)/i;
 const CLEAR_NON_TRIP = /(عذر طبي|تقرير طبي|وظيفة|توظيف|للبيع|للإيجار|للايجار|تأجير|تنازل|عسل|مستودع|مستودعات|عقار|شقة|فيلا|استراحة|معلمة خصوصية|أبحاث علمية|قطع غيار|عطور|هدايا|تمنع الاعلانات)/i;
 const SUPPLY_INTENT = /(متوفر|متواجدة|متواجد|الي يبي|اللي يبي|للتواصل خاص|يتوجه|عندي مقاعد|مقاعد متاحة)/i;
 const REQUEST_FORM = /(نموذج طلب توصيل|طلب توصيل شهري|التزام شهري|مكان المنزل|مكان الدوام)/i;
@@ -63,7 +64,7 @@ for (const sample of samples) {
   ].join(" | "));
   // Fixture expectations intentionally require ambiguous cases to remain out of delivery.
   const expected = sample.name === "request missing pickup" ? "review"
-    : sample.name === "vague transport mention" ? "reject"
+    : sample.name === "daughter school transport" ? "candidate"\n    : sample.name === "vague transport mention" ? "reject"
     : sample.name === "clear request but no contact" ? "candidate"
     : ["driver advertising seats", "driver offering rides", "driver availability", "company advertisement", "perfume advertisement", "group rules notice", "property advertisement", "job advertisement"].includes(sample.name) ? "reject"
     : "candidate";
