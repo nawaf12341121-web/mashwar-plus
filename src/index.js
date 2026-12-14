@@ -155,11 +155,22 @@ async function db(path, env, options = {}) {
   if (!String(supabaseKey).startsWith("sb_secret_")) {
     headers.authorization = `Bearer ${supabaseKey}`;
   }
-  const response = await fetch(`${supabaseUrl}/rest/v1/${String(path).replace(/^\/+/, "")}`, {
-    ...options,
-    headers
-  });
-  if (!response.ok) throw new Error(`Supabase error ${response.status}: ${(await response.text()).slice(0, 300)}`);
+  const requestUrl = supabaseUrl + "/rest/v1/" + String(path).replace(/^\/+/, "");
+  const requestOptions = { ...options, headers };
+  const method = String(options.method || "GET").toUpperCase();
+  const maxAttempts = method === "GET" ? 3 : 1;
+  let response;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    try {
+      response = await fetch(requestUrl, requestOptions);
+      if (response.ok || (response.status < 500 && response.status !== 429) || attempt === maxAttempts - 1) break;
+    } catch (error) {
+      if (attempt === maxAttempts - 1) throw error;
+    }
+    await new Promise(resolve => setTimeout(resolve, 250 * (attempt + 1)));
+  }
+  if (!response) throw new Error("Supabase request failed without a response");
+  if (!response.ok) throw new Error("Supabase error " + response.status + ": " + (await response.text()).slice(0, 300));
   const text = await response.text();
   return text ? JSON.parse(text) : [];
 }
@@ -232,9 +243,9 @@ async function reviewAndStoreTrip(candidate, env) {
   }
 
   const username = String(candidate.sender_username || "").trim();
-  const contactUrl = username
-    ? `https://t.me/${username}`
-    : `tg://user?id=${encodeURIComponent(String(candidate.sender_telegram_user_id))}`;
+  // Telegram rejects some private-user deep links in inline keyboard buttons.
+  // Only attach a contact button when the sender has a public Telegram username.
+  const contactUrl = username ? "https://t.me/" + username : null;
   stage = "ai_classification";
   const review = await classifyCandidate(candidate.message_text, env);
 
@@ -367,7 +378,14 @@ async function deliverTrip(trip, messageText, env) {
     return false;
   });
 
-  const text = messageText;
+  const contactPrefix = "https://t.me/";
+  const contactName = typeof trip.contact_url === "string" && trip.contact_url.startsWith(contactPrefix)
+    ? trip.contact_url.slice(contactPrefix.length)
+    : "";
+  const publicContactUrl = /^[A-Za-z0-9_]{5,32}$/.test(contactName) ? trip.contact_url : null;
+  const text = publicContactUrl
+    ? messageText
+    : messageText + "\n\n⚠️ لا يتوفر لصاحب الطلب اسم مستخدم عام في تيليجرام للتواصل المباشر."; 
   for (const captain of eligible) {
     const reservation = await db("delivery_logs?on_conflict=trip_id,captain_id", env, {
       method: "POST",
@@ -382,14 +400,17 @@ async function deliverTrip(trip, messageText, env) {
 
     const logId = reservation[0].id;
     try {
-      const sent = await telegram("sendMessage", {
+      const payload = {
         chat_id: captain.telegram_user_id,
         text,
-        reply_markup: {
-          inline_keyboard: [[{ text: "تواصل مع صاحب الطلب", url: trip.contact_url }]]
-        },
         disable_web_page_preview: true
-      }, env);
+      };
+      if (publicContactUrl) {
+        payload.reply_markup = {
+          inline_keyboard: [[{ text: "تواصل مع صاحب الطلب", url: publicContactUrl }]]
+        };
+      }
+      const sent = await telegram("sendMessage", payload, env);
       await db(`delivery_logs?id=eq.${logId}`, env, {
         method: "PATCH",
         body: JSON.stringify({ status: "sent", telegram_message_id: sent.message_id, error_message: null })
