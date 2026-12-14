@@ -31,7 +31,8 @@ export default {
       } catch (error) {
         const stage = error?.stage || "request_processing";
         console.error("ingest_trip_failed", JSON.stringify({ stage, error: String(error?.message || "unknown").slice(0, 160) }));
-        return json({ accepted: false, error: "processing_failed", stage }, 503);
+        const detail = String(error?.message || "unknown").replace(/sb_secret_[A-Za-z0-9_]+/g, "[redacted]").slice(0, 180);
+        return json({ accepted: false, error: "processing_failed", stage, detail }, 503);
       }
     }
 
@@ -222,19 +223,32 @@ async function classifyCandidate(messageText, env) {
     required: ["is_clear_customer_request", "is_driver_or_service_ad", "confidence", "from_city", "from_city_source", "from_area", "to_city", "to_city_source", "to_area", "trip_type"],
     additionalProperties: false
   };
-  const result = await env.AI.run(AI_MODEL, {
-    messages: [
-      {
-        role: "system",
-        content: "أنت محلل ذكي لطلبات المشاوير في المنطقة الشرقية بالسعودية. اقرأ الرسالة كاملة وافهم المقصود والسياق، ولا تعتمد على وجود اسم مدينة عند كل طرف حرفياً. اقبل طلبات العملاء التي يظهر من سياقها أنهم يبحثون عن مشوار أو توصيل لهم أو لشخص آخر، حتى لو كانت الصياغة مختصرة أو عامية أو بعض التفاصيل ناقصة. لا تشترط صياغة رسمية أو ذكر كل التفاصيل. ارفض بوضوح عروض السائقين والمندوبين وإعلانات الخدمات والدردشة العامة. إذا كان المقصود طلب مشوار مرجحاً لكن توجد نقطة غير مؤكدة، لا تصنّفه كإعلان سائق؛ قيّم نية طلب العميل بإنصاف مع خفض الثقة. لا تخترع مدينة أو مساراً غير مذكور أو مستنتج بثقة. المدن المدعومة: الدمام، الخبر، الظهران، القطيف، سيهات، صفوى، رأس تنورة، الجبيل، الأحساء. استخرج from_area وto_area من النص. لكل مدينة اكتب مصدرها: explicit إذا ذكرت صراحة، inferred إذا استنتجت بثقة من سياق الرحلة أو معرفة جغرافية موثوقة، unknown إذا لم يمكن تحديدها. لا تخلط بين الأحياء المتشابهة في مدن مختلفة. قاعدة مهمة: في طلب محلي بصيغة من حي إلى معلم/حي، إذا ذُكرت مدينة واحدة بوضوح مع أحد الطرفين وكان الطرف الآخر محلياً في المدينة نفسها، فاستنتج المدينة نفسها للطرف الآخر واجعل trip_type=within_city. مثال: «ابي توصيل من العزيزية الى فنيسيا مول الخبر» = from_area العزيزية، from_city الخبر ومصدرها inferred، to_area فنيسيا مول، to_city الخبر ومصدرها explicit، trip_type within_city. لا تستنتج ذلك إذا ظهرت قرينة على مدينة ثانية أو كان النص يطلب انتقالاً بين مدينتين. إذا ذُكرت مدينتان مختلفتان صراحة فاجعل trip_type=between_cities. إذا لم تذكر أي مدينة ولم توجد قرينة جغرافية موثوقة، لا تخترع مدينة واجعلها null ومصدرها unknown. لا ترفض طلباً واضحاً لمجرد أن مدينة أحد الطرفين غير مكتوبة إذا أمكن استنتاجها بثقة من الطرف الآخر وسياق الرحلة. اجعل is_clear_customer_request=false فقط إذا لم يكن هناك طلب عميل واضح أو تعذر تحديد مسار كافٍ. confidence من 0 إلى 1، واخفضها عند الالتباس. أعد JSON فقط."
-      },
-      { role: "user", content: messageText }
-    ],
-    response_format: {
-      type: "json_schema",
-      json_schema: schema
-    }
-  });
+  const messages = [
+    {
+      role: "system",
+      content: "أنت محلل ذكي لطلبات المشاوير في المنطقة الشرقية بالسعودية. اقرأ الرسالة كاملة وافهم المقصود والسياق، ولا تعتمد على وجود اسم مدينة عند كل طرف حرفياً. اقبل طلبات العملاء التي يظهر من سياقها أنهم يبحثون عن مشوار أو توصيل لهم أو لشخص آخر، حتى لو كانت الصياغة مختصرة أو عامية أو بعض التفاصيل ناقصة. لا تشترط صياغة رسمية أو ذكر كل التفاصيل. ارفض بوضوح عروض السائقين والمندوبين وإعلانات الخدمات والدردشة العامة. إذا كان المقصود طلب مشوار مرجحاً لكن توجد نقطة غير مؤكدة، لا تصنّفه كإعلان سائق؛ قيّم نية طلب العميل بإنصاف مع خفض الثقة. لا تخترع مدينة أو مساراً غير مذكور أو مستنتج بثقة. المدن المدعومة: الدمام، الخبر، الظهران، القطيف، سيهات، صفوى، رأس تنورة، الجبيل، الأحساء. استخرج from_area وto_area من النص. لكل مدينة اكتب مصدرها: explicit إذا ذكرت صراحة، inferred إذا استنتجت بثقة من سياق الرحلة أو معرفة جغرافية موثوقة، unknown إذا لم يمكن تحديدها. لا تخلط بين الأحياء المتشابهة في مدن مختلفة. قاعدة مهمة: في طلب محلي بصيغة من حي إلى معلم/حي، إذا ذُكرت مدينة واحدة بوضوح مع أحد الطرفين وكان الطرف الآخر محلياً في المدينة نفسها، فاستنتج المدينة نفسها للطرف الآخر واجعل trip_type=within_city. مثال: «ابي توصيل من العزيزية الى فنيسيا مول الخبر» = from_area العزيزية، from_city الخبر ومصدرها inferred، to_area فنيسيا مول، to_city الخبر ومصدرها explicit، trip_type within_city. لا تستنتج ذلك إذا ظهرت قرينة على مدينة ثانية أو كان النص يطلب انتقالاً بين مدينتين. إذا ذُكرت مدينتان مختلفتان صراحة فاجعل trip_type=between_cities. إذا لم تذكر أي مدينة ولم توجد قرينة جغرافية موثوقة، لا تخترع مدينة واجعلها null ومصدرها unknown. لا ترفض طلباً واضحاً لمجرد أن مدينة أحد الطرفين غير مكتوبة إذا أمكن استنتاجها بثقة من الطرف الآخر وسياق الرحلة. اجعل is_clear_customer_request=false فقط إذا لم يكن هناك طلب عميل واضح أو تعذر تحديد مسار كافٍ. confidence من 0 إلى 1، واخفضها عند الالتباس. أعد JSON فقط."
+    },
+    { role: "user", content: messageText }
+  ];
+  let result;
+  try {
+    result = await env.AI.run(AI_MODEL, {
+      messages,
+      max_tokens: 512,
+      temperature: 0.1,
+      response_format: { type: "json_schema", json_schema: schema }
+    });
+  } catch (primaryError) {
+    const primaryMessage = String(primaryError?.message || primaryError);
+    // If strict schema-constrained output itself is rejected, retry once in JSON mode.
+    if (!/json mode|json_schema|schema.*(invalid|couldn't|cannot)/i.test(primaryMessage)) throw primaryError;
+    result = await env.AI.run(AI_MODEL, {
+      messages,
+      max_tokens: 512,
+      temperature: 0.1,
+      response_format: { type: "json_object" }
+    });
+  }
   let value = result?.response ?? result?.result?.response ?? result;
   if (typeof value === "string") {
     const cleaned = value.trim().replace(/^\u0060\u0060\u0060(?:json)?/i, "").replace(/\u0060\u0060\u0060$/i, "").trim();
@@ -365,7 +379,7 @@ async function reviewAndStoreTrip(candidate, env) {
   } catch (error) {
     const detail = String(error?.message || error).slice(0, 240);
     console.error("trip_review_stage_failed", JSON.stringify({ stage, error: detail }));
-    const tagged = new Error(`${stage}_failed`);
+    const tagged = new Error(`${stage}_failed: ${detail}`);
     tagged.stage = stage;
     throw tagged;
   }
