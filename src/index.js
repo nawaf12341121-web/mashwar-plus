@@ -175,6 +175,22 @@ async function db(path, env, options = {}) {
   return text ? JSON.parse(text) : [];
 }
 
+function extractSaudiMobile(messageText) {
+  const matches = String(messageText || "").match(/(?:00966|\+?966|0)?[\s().-]*5(?:[\s().-]*\d){8}/g) || [];
+  for (const raw of matches) {
+    let digits = raw.replace(/\D/g, "");
+    if (digits.startsWith("00966")) digits = digits.slice(2);
+    if (digits.startsWith("966")) {
+      if (digits.length === 12 && digits.startsWith("9665")) return digits;
+    } else if (digits.startsWith("05")) {
+      if (digits.length === 10) return "966" + digits.slice(1);
+    } else if (digits.startsWith("5") && digits.length === 9) {
+      return "966" + digits;
+    }
+  }
+  return null;
+}
+
 function validCandidate(c) {
   if (!c || typeof c !== "object") return false;
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(c.source_id || ""))) return false;
@@ -243,9 +259,10 @@ async function reviewAndStoreTrip(candidate, env) {
   }
 
   const username = String(candidate.sender_username || "").trim();
-  // Telegram rejects some private-user deep links in inline keyboard buttons.
-  // Only attach a contact button when the sender has a public Telegram username.
-  const contactUrl = username ? "https://t.me/" + username : null;
+  const phone = extractSaudiMobile(candidate.message_text);
+  // Do not store or deliver a trip unless captains have a real way to contact its owner.
+  if (!username && !phone) return { accepted: false, reason: "no_contact_method" };
+  const contactUrl = username ? "https://t.me/" + username : "https://wa.me/" + phone;
   stage = "ai_classification";
   const review = await classifyCandidate(candidate.message_text, env);
 
@@ -331,9 +348,9 @@ async function reviewAndStoreTrip(candidate, env) {
       to_area: review.to_area || null,
       trip_type: review.trip_type || "unknown",
       contact_user_id: candidate.sender_telegram_user_id,
-      contact_username: username,
+      contact_username: username || null,
       contact_url: contactUrl,
-      contact_available: Boolean(username),
+      contact_available: Boolean(username || phone),
       status: "active"
     }])
   });
@@ -382,10 +399,12 @@ async function deliverTrip(trip, messageText, env) {
   const contactName = typeof trip.contact_url === "string" && trip.contact_url.startsWith(contactPrefix)
     ? trip.contact_url.slice(contactPrefix.length)
     : "";
-  const publicContactUrl = /^[A-Za-z0-9_]{5,32}$/.test(contactName) ? trip.contact_url : null;
-  const text = publicContactUrl
-    ? messageText
-    : messageText + "\n\n⚠️ لا يتوفر لصاحب الطلب اسم مستخدم عام في تيليجرام للتواصل المباشر."; 
+  const isTelegramContact = /^[A-Za-z0-9_]{5,32}$/.test(contactName);
+  const whatsappMatch = typeof trip.contact_url === "string"
+    ? trip.contact_url.match(/^https:\/\/wa\.me\/(\d{10,15})$/)
+    : null;
+  const publicContactUrl = isTelegramContact || whatsappMatch ? trip.contact_url : null;
+  if (!publicContactUrl) return; 
   for (const captain of eligible) {
     const reservation = await db("delivery_logs?on_conflict=trip_id,captain_id", env, {
       method: "POST",
@@ -405,11 +424,12 @@ async function deliverTrip(trip, messageText, env) {
         text,
         disable_web_page_preview: true
       };
-      if (publicContactUrl) {
-        payload.reply_markup = {
-          inline_keyboard: [[{ text: "تواصل مع صاحب الطلب", url: publicContactUrl }]]
-        };
-      }
+      payload.reply_markup = {
+        inline_keyboard: [[{
+          text: isTelegramContact ? "تواصل مع صاحب الطلب" : "تواصل عبر واتساب",
+          url: publicContactUrl
+        }]]
+      };
       const sent = await telegram("sendMessage", payload, env);
       await db(`delivery_logs?id=eq.${logId}`, env, {
         method: "PATCH",
