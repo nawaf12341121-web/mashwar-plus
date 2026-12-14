@@ -64,7 +64,7 @@ function classify(text) {
   const isRequest = CUSTOMER_INTENT.test(value) && TRIP_CONTEXT.test(value);
   if (!isForm && !isRequest) return { result: "reject", reason: "no_customer_request_intent" };
 
-  const routeFromTo = /من\s+.{2,80}?\s+(?:الى|ل)\s+.{2,80}/.test(value);
+  const routeFromTo = /من\s+.{2,80}?\s+(?:الي|ل)\s+.{2,80}/.test(value);
   const routeHomeWork = isForm;
   if (!routeFromTo && !routeHomeWork) return { result: "review", reason: "route_incomplete_or_unclear" };
   if (/من\s+الجسر\s+لمطار/.test(value)) return { result: "review", reason: "pickup_or_airport_location_unclear" };
