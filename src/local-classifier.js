@@ -13,6 +13,7 @@ export function normalizeTripText(input) {
     .replace(/[\u064B-\u065F\u0670ـ]/g, "")
     .replace(/[إأآ]/g, "ا")
     .replace(/ى/g, "ي")
+    .replace(/ة/g, "ه")
     .replace(/[٠-٩]/g, d => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
     .replace(/[^\p{L}\p{N}\s]/gu, " ")
     .replace(/\s+/g, " ")
@@ -38,7 +39,7 @@ function cleanArea(value) {
 }
 
 function routeFromText(value) {
-  const match = value.match(/من\s+(.{2,120}?)\s+(?:الى|الي|ل)\s*(.{2,140})$/);
+  const match = value.match(/من\s+(.{2,120}?)\s+(?:الي|لل|ل)\s*(.{2,140})$/);
   if (!match) return null;
   return { from: match[1].trim(), to: match[2].trim() };
 }
