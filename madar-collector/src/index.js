@@ -123,12 +123,27 @@ function toIsoDate(unixSeconds) {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
-// The collector only performs basic safety checks (non-empty text and approved source).
-// Do not guess whether a message is a trip request here. Forward it to the Worker AI
-// classifier so it can distinguish customer requests from captain ads and ordinary chat.
+// Cheap, conservative pre-filter: send only likely customer-trip requests to AI.
+// It intentionally checks both customer intent and transport context to avoid feeding
+// unrelated group chatter, property/job ads, and generic services into the classifier.
+const CUSTOMER_INTENT = /(احتاج|أحتاج|ابي|أبي|ابغى|أبغى|محتاج|محتاجة|مطلوب|ادور|أدور|ابحث عن|أبحث عن|مين يقدر|من يقدر|مين عنده|هل يوجد|فيه احد|فيه أحد|يوصلني|يوصلنا|توديني|تودينا|ممكن توصيل)/i;
+const TRIP_CONTEXT = /(سواق|سائق|سايق|مشوار|توصيل|يوصل|سيارة|نقل)/i;
+const CLEAR_NON_TRIP = /(عذر طبي|تقرير طبي|وظيفة|توظيف|للبيع|للإيجار|للايجار|تأجير|تنازل|عسل|مستودع|مستودعات|عقار|شقة|فيلا|استراحة|معلمة خصوصية|أبحاث علمية)/i;
+const ROUTE_PATTERN = /من\\s.{2,80}\\s(?:إلى|الى)\\s.{2,80}/i;
+const ROUTE_CONTEXT = /(الساعة|الساعه|صباح|مساء|دوام|يومي|شهري|كل يوم)/i;
+
 function classifyTripRequest(messageText) {
-  if (!String(messageText || "").trim()) return { accepted: false, reason: "empty" };
-  return { accepted: true, reason: "queued_for_ai_review" };
+  const text = String(messageText || "").replace(/\\s+/g, " ").trim();
+  if (!text) return { accepted: false, reason: "empty" };
+  if (text.length < 12) return { accepted: false, reason: "too_short" };
+  if (CLEAR_NON_TRIP.test(text)) return { accepted: false, reason: "obvious_non_trip_topic" };
+  if (CUSTOMER_INTENT.test(text) && TRIP_CONTEXT.test(text)) {
+    return { accepted: true, reason: "customer_intent_and_trip_context" };
+  }
+  if (ROUTE_PATTERN.test(text) && ROUTE_CONTEXT.test(text)) {
+    return { accepted: true, reason: "route_and_schedule_context" };
+  }
+  return { accepted: false, reason: "no_customer_trip_intent" };
 }
 
 // Resolve the sender from Telegram's structured fromId peer, never from message.id.
@@ -314,6 +329,27 @@ async function processPendingQueue() {
 }
 
 async function processQueueRow(candidate) {
+  const messageTimestamp = Date.parse(candidate.message_date || "");
+  const maxAgeMs = 2 * 60 * 60 * 1000; // Do not deliver group requests more than 2 hours after they were posted.
+  if (Number.isFinite(messageTimestamp) && Date.now() - messageTimestamp > maxAgeMs) {
+    await supabase(`ingest_queue?id=eq.${encodeURIComponent(candidate.id)}`, {
+      method: "PATCH",
+      headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({
+        status: "failed",
+        message_text: "",
+        sender_username: null,
+        last_error: "Skipped: original Telegram message is older than 2 hours"
+      })
+    });
+    log("candidate_skipped_stale", {
+      chat_id: candidate.telegram_chat_id,
+      message_id: candidate.telegram_message_id,
+      age_minutes: Math.floor((Date.now() - messageTimestamp) / 60_000)
+    });
+    return;
+  }
+
   try {
     const response = await fetch(process.env.MADAR_INGEST_URL, {
       method: "POST",
