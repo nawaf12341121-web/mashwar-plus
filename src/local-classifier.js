@@ -102,6 +102,9 @@ export function classifyCandidateLocal(messageText) {
       fromCity = toCity = all[0];
       if (fromSource === "unknown") fromSource = "inferred";
       if (toSource === "unknown") toSource = "inferred";
+    } else if (all.length === 0 && Boolean(fromCity) !== Boolean(toCity)) {
+      if (!fromCity) { fromCity = toCity; fromSource = "inferred"; }
+      if (!toCity) { toCity = fromCity; toSource = "inferred"; }
     } else if (all.length > 1 && (!fromCity || !toCity)) {
       return rejectResult();
     }
