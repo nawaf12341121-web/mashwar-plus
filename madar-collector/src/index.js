@@ -129,11 +129,11 @@ function toIsoDate(unixSeconds) {
 const CUSTOMER_INTENT = /(احتاج|أحتاج|ابي|أبي|ابغى|أبغى|محتاج|محتاجة|مطلوب|ادور|أدور|ابحث عن|أبحث عن|مين يقدر|من يقدر|مين عنده|هل يوجد|فيه احد|فيه أحد|يوصلني|يوصلنا|توديني|تودينا|ممكن توصيل)/i;
 const TRIP_CONTEXT = /(سواق|سائق|سايق|مشوار|توصيل|يوصل|سيارة|نقل)/i;
 const CLEAR_NON_TRIP = /(عذر طبي|تقرير طبي|وظيفة|توظيف|للبيع|للإيجار|للايجار|تأجير|تنازل|عسل|مستودع|مستودعات|عقار|شقة|فيلا|استراحة|معلمة خصوصية|أبحاث علمية)/i;
-const ROUTE_PATTERN = /من\\s.{2,80}\\s(?:إلى|الى)\\s.{2,80}/i;
+const ROUTE_PATTERN = /من\s.{2,80}\s(?:إلى|الى)\s.{2,80}/i;
 const ROUTE_CONTEXT = /(الساعة|الساعه|صباح|مساء|دوام|يومي|شهري|كل يوم)/i;
 
 function classifyTripRequest(messageText) {
-  const text = String(messageText || "").replace(/\\s+/g, " ").trim();
+  const text = String(messageText || "").replace(/\s+/g, " ").trim();
   if (!text) return { accepted: false, reason: "empty" };
   if (text.length < 12) return { accepted: false, reason: "too_short" };
   if (CLEAR_NON_TRIP.test(text)) return { accepted: false, reason: "obvious_non_trip_topic" };
