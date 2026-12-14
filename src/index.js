@@ -29,8 +29,9 @@ export default {
         const result = await reviewAndStoreTrip(candidate, env);
         return json(result, 200);
       } catch (error) {
-        console.error("ingest_trip_failed", error?.message || "unknown");
-        return json({ accepted: false, error: "processing_failed" }, 503);
+        const stage = error?.stage || "request_processing";
+        console.error("ingest_trip_failed", JSON.stringify({ stage, error: String(error?.message || "unknown").slice(0, 160) }));
+        return json({ accepted: false, error: "processing_failed", stage }, 503);
       }
     }
 
@@ -217,8 +218,11 @@ async function classifyCandidate(messageText, env) {
 }
 
 async function reviewAndStoreTrip(candidate, env) {
+  let stage = "candidate_validation";
+  try {
   if (!validCandidate(candidate)) return { accepted: false, reason: "invalid_candidate" };
 
+  stage = "source_lookup";
   const source = await db(
     `sources?id=eq.${encodeURIComponent(candidate.source_id)}&is_enabled=eq.true&permission_status=eq.approved&select=id,telegram_chat_id&limit=1`,
     env
@@ -231,6 +235,7 @@ async function reviewAndStoreTrip(candidate, env) {
   const contactUrl = username
     ? `https://t.me/${username}`
     : `tg://user?id=${encodeURIComponent(String(candidate.sender_telegram_user_id))}`;
+  stage = "ai_classification";
   const review = await classifyCandidate(candidate.message_text, env);
 
   // For a clearly local trip, a single supported city explicitly named in the
@@ -274,6 +279,7 @@ async function reviewAndStoreTrip(candidate, env) {
     return { accepted: false, reason: "not_a_clear_confirmed_trip" };
   }
 
+  stage = "incoming_message_write";
   const incoming = await db("incoming_messages?on_conflict=telegram_chat_id,telegram_message_id", env, {
     method: "POST",
     prefer: "resolution=ignore-duplicates,return=representation",
@@ -292,6 +298,7 @@ async function reviewAndStoreTrip(candidate, env) {
 
   let incomingId = incoming[0]?.id;
   if (!incomingId) {
+    stage = "incoming_message_lookup";
     const existing = await db(
       `incoming_messages?telegram_chat_id=eq.${candidate.telegram_chat_id}&telegram_message_id=eq.${candidate.telegram_message_id}&select=id&limit=1`,
       env
@@ -300,6 +307,7 @@ async function reviewAndStoreTrip(candidate, env) {
   }
   if (!incomingId) throw new Error("Could not resolve stored incoming message");
 
+  stage = "trip_write";
   await db("trips?on_conflict=incoming_message_id", env, {
     method: "POST",
     prefer: "resolution=ignore-duplicates,return=minimal",
@@ -319,11 +327,20 @@ async function reviewAndStoreTrip(candidate, env) {
     }])
   });
 
+  stage = "trip_readback";
   const trips = await db(`trips?incoming_message_id=eq.${incomingId}&select=id,from_city,to_city,trip_type,contact_url&limit=1`, env);
   if (!trips[0]) throw new Error("Trip row was not created");
   const deliveryEnabled = env.DELIVERY_ENABLED === "true" && env.DELIVERY_APPROVED === "true";
+  stage = "captain_delivery";
   if (deliveryEnabled) await deliverTrip(trips[0], candidate.message_text, env);
   return { accepted: true, trip_id: trips[0].id, delivery_enabled: deliveryEnabled };
+  } catch (error) {
+    const detail = String(error?.message || error).slice(0, 240);
+    console.error("trip_review_stage_failed", JSON.stringify({ stage, error: detail }));
+    const tagged = new Error(`${stage}_failed`);
+    tagged.stage = stage;
+    throw tagged;
+  }
 }
 
 async function deliverTrip(trip, messageText, env) {
