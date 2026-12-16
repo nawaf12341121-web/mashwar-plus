@@ -126,7 +126,7 @@ export function classifyCandidateLocal(messageText, sourceCity = null, knownArea
     }
   }
 
-  // Origin must be stated clearly in the message. Destination and contact are optional.
+  // Origin must be stated clearly. Destination is optional; contact is enforced by the ingestion worker.
   if (!from) {
         const originMatch = value.match(/(?:^|\s)من\s+(.{2,120}?)(?=\s+(?:الي|الى|لل|ل)\s|[،,]|$)/);
     if (originMatch) from = originMatch[1].trim();
