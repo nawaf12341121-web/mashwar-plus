@@ -127,7 +127,26 @@ function toIsoDate(unixSeconds) {
 // Telegram group posts are informal; the Worker performs the stricter final classification.
 const TRIP_CANDIDATE_HINT = /(مشوار|مشاوير|توصيل|سواق|سائق|سايق|يوصل|توصل|مواصلات|سيارة|سياره|نقل|دوام|مدرسة|مدرسه|جامعة|جامعه|مطلوب|احتاج|أحتاج|ابي|أبي|ابغى|أبغى|محتاج|محتاجه|من\s.{2,80}\s(?:إلى|الى|لل|ل)\s.{2,80})/i;
 
-function classifyTripRequest(messageText) {
+
+// Independent sales-ad detector for Haraj Al Sharqia. This does not affect trip classification.
+function classifySaleAd(messageText) {
+  const text = String(messageText || "").replace(/\\s+/g, " ").trim();
+  if (!text || text.length < 8) return { accepted: false, category: null };
+  const explicitSale = /(?:للبيع|معروض(?:ة)?\\s+للبيع|أعرض\\s+للبيع|اعلان\\s+بيع|إعلان\\s+بيع|للتنازل)/i.test(text);
+  if (!explicitSale) return { accepted: false, category: null };
+  // Avoid capturing service-provider ads as goods listings.
+  if (/(?:سائق|سواق|توصيل|مشاوير|نقل\\s+ركاب|صيانة|تركيب|تنظيف|خدمات)/i.test(text)
+      && !/(?:سيارة|سياره|سيارات|عقار|شقة|شقه|أرض|ارض|أثاث|اثاث|جوال|آيفون|ايفون|لابتوب)/i.test(text)) {
+    return { accepted: false, category: null };
+  }
+  let category = "other";
+  if (/(?:سيارة|سياره|سيارات|مركبة|مركبه|دباب|شاحنة|شاحنه)/i.test(text)) category = "vehicles";
+  else if (/(?:عقار|شقة|شقه|فيلا|أرض|ارض|دور للبيع|عمارة|عماره)/i.test(text)) category = "real_estate";
+  else if (/(?:أثاث|اثاث|كنب|غرفة نوم|غرفه نوم|طاولة|طاوله|دولاب)/i.test(text)) category = "furniture";
+  else if (/(?:جوال|آيفون|ايفون|سامسونج|لابتوب|كمبيوتر|آيباد|ايباد|شاشة|شاشه|تلفزيون)/i.test(text)) category = "electronics";
+  return { accepted: true, category };
+}
+\nfunction classifyTripRequest(messageText) {
   const text = String(messageText || "").replace(/\s+/g, " ").trim();
   if (!text) return { accepted: false, reason: "empty" };
   if (text.length < 6) return { accepted: false, reason: "too_short" };
@@ -217,7 +236,42 @@ async function saveIncomingMessage(event) {
   const messageId = Number(message.id);
   if (!Number.isSafeInteger(messageId) || messageId <= 0) return;
 
-  const classification = classifyTripRequest(text);
+
+  // Save sale listings to a separate Haraj queue. Trip collection continues unchanged.
+  const saleClassification = classifySaleAd(text);
+  if (saleClassification.accepted && process.env.HARAJ_INGEST_ENABLED !== "false") {
+    const saleSender = await resolveMessageSender(message);
+    if (saleSender.ok) {
+      await supabase("haraj_ad_candidates?on_conflict=telegram_chat_id,telegram_message_id", {
+        method: "POST",
+        headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
+        body: JSON.stringify([{
+          source_id: sourceId,
+          telegram_message_id: messageId,
+          telegram_chat_id: chatId,
+          sender_telegram_user_id: saleSender.userId,
+          sender_username: saleSender.username || null,
+          message_text: text,
+          message_date: toIsoDate(message.date),
+          detected_category: saleClassification.category,
+          status: "pending",
+          publication_permission: false
+        }])
+      });
+      log("haraj_sale_candidate_saved", {
+        chat_id: chatId,
+        message_id: messageId,
+        category: saleClassification.category
+      });
+    } else {
+      log("haraj_sale_candidate_skipped_identity_check", {
+        chat_id: chatId,
+        message_id: messageId,
+        reason: saleSender.reason
+      });
+    }
+  }
+\n  const classification = classifyTripRequest(text);
   if (!classification.accepted) {
     log("message_ignored_by_filter", {
       chat_id: chatId,
