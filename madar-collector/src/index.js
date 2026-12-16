@@ -146,7 +146,8 @@ function classifySaleAd(messageText) {
   else if (/(?:جوال|آيفون|ايفون|سامسونج|لابتوب|كمبيوتر|آيباد|ايباد|شاشة|شاشه|تلفزيون)/i.test(text)) category = "electronics";
   return { accepted: true, category };
 }
-\nfunction classifyTripRequest(messageText) {
+
+function classifyTripRequest(messageText) {
   const text = String(messageText || "").replace(/\s+/g, " ").trim();
   if (!text) return { accepted: false, reason: "empty" };
   if (text.length < 6) return { accepted: false, reason: "too_short" };
