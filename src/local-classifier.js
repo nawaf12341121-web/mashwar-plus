@@ -61,10 +61,10 @@ export function classifyCandidateLocal(messageText) {
   if (value.length < 6) return rejectResult();
 
   const nonTrip = /(عذر طبي|تقرير طبي|وظيفه|توظيف|للبيع|للايجار|تاجير|تنازل|عقار|شقه|فيلا|استراحه|قطع غيار|عطور|هدايا|كهرباء|الكترونيات|اعلان|اعلانات)/;
-  const driverOffer = /(متوفر\s*[0-9]*\s*مقاعد|متواجد|متواجده|يتوجه|الي يبي مشوار|اللي يبي مشوار|الي تبي مشوار|اللي تبي مشوار|للتواصل خاص|عندي مقاعد|متاح مشاوير|اوصل من)/;
+  const driverOffer = /(متوفر\s*[0-9]*\s*مقاعد|متواجد|متواجده|يتوجه|الي يبي مشوار|اللي يبي مشوار|الي تبي مشوار|اللي تبي مشوار|للتواصل خاص|عندي مقاعد|متاح مشاوير|اوصل من|متوفر مشاوير|سواق خاص|خدمات توصيل)/;
   if (nonTrip.test(value) || driverOffer.test(value)) return rejectResult();
 
-  const customerIntent = /(احتاج|اختاج|ابي|ابغى|ابغا|محتاج|محتاجه|بغيت|مطلوب|طلب مشوار|ادور|ابحث عن|مين يقدر|من يقدر|مين عنده|هل يوجد|فيه احد|ابي احد|ابغى احد|احتاج احد|يوصلني|يوصلنا|توديني|تودينا|ممكن توصيل|ممكن احد|نموذج طلب توصيل|طلب توصيل شهري|التزام شهري)/;
+  const customerIntent = /(احتاج|اختاج|ابي|ابغى|ابغا|محتاج|محتاجه|بغيت|مطلوب|طلب مشوار|ادور|ابحث عن|مين يقدر|من يقدر|مين عنده|هل يوجد|فيه احد|ابي احد|ابغى احد|احتاج احد|يوصلني|يوصلنا|توديني|تودينا|ممكن توصيل|ممكن احد|نموذج طلب توصيل|طلب توصيل شهري|التزام شهري|ابحث عن توصيل|احتاج توصيل)/;
   const transport = /(سواق|سائق|سايق|مشوار|توصيل|يوصل|توصل|سياره|نقل|مواصلات|دوام|مدرسه|جامعه|روحه|رجعه)/;
   const hasFormFields = /مكان المنزل/.test(value) && /مكان الدوام/.test(value);
   if (!customerIntent.test(value) || (!transport.test(value) && !hasFormFields)) return rejectResult();
@@ -75,47 +75,45 @@ export function classifyCandidateLocal(messageText) {
   if (hasFormFields) {
     const home = value.match(/مكان المنزل\s*([^،,]{2,100}?)(?=مكان الدوام|موعد|وقت|$)/);
     const work = value.match(/مكان الدوام\s*([^،,]{2,100}?)(?=موعد|وقت|$)/);
-    if (!home || !work) return rejectResult();
-    from = home[1].trim();
-    to = work[1].trim();
-    const homeCities = cityMatches(from), workCities = cityMatches(to);
-    if (homeCities.length === 1) { fromCity = homeCities[0]; fromSource = "explicit"; }
-    if (workCities.length === 1) { toCity = workCities[0]; toSource = "explicit"; }
-    const all = cityMatches(value);
-    if (!fromCity && !toCity && all.length === 1) {
-      fromCity = toCity = all[0]; fromSource = toSource = "inferred";
-    } else if (fromCity && !toCity && all.length === 1) {
-      toCity = fromCity; toSource = "inferred";
-    } else if (toCity && !fromCity && all.length === 1) {
-      fromCity = toCity; fromSource = "inferred";
+    if (home) {
+      from = home[1].trim();
+      const homeCities = cityMatches(from);
+      if (homeCities.length === 1) { fromCity = homeCities[0]; fromSource = "explicit"; }
+    }
+    if (work) {
+      to = work[1].trim();
+      const workCities = cityMatches(to);
+      if (workCities.length === 1) { toCity = workCities[0]; toSource = "explicit"; }
     }
   } else {
     const route = routeFromText(value);
-    if (!route) return rejectResult();
-    from = route.from; to = route.to;
-    const fromCities = cityMatches(from), toCities = cityMatches(to);
-    if (fromCities.length === 1) { fromCity = fromCities[0]; fromSource = "explicit"; }
-    if (toCities.length === 1) { toCity = toCities[0]; toSource = "explicit"; }
-    const all = cityMatches(value);
-    if (!fromCity && !toCity && all.length !== 1) return rejectResult();
-    if (all.length === 1) {
-      fromCity = toCity = all[0];
-      if (fromSource === "unknown") fromSource = "inferred";
-      if (toSource === "unknown") toSource = "inferred";
-    } else if (all.length === 0 && Boolean(fromCity) !== Boolean(toCity)) {
-      if (!fromCity) { fromCity = toCity; fromSource = "inferred"; }
-      if (!toCity) { toCity = fromCity; toSource = "inferred"; }
-    } else if (all.length > 1 && (!fromCity || !toCity)) {
-      return rejectResult();
+    if (route) {
+      from = route.from;
+      to = route.to;
+      const fromCities = cityMatches(from);
+      const toCities = cityMatches(to);
+      if (fromCities.length === 1) { fromCity = fromCities[0]; fromSource = "explicit"; }
+      if (toCities.length === 1) { toCity = toCities[0]; toSource = "explicit"; }
     }
   }
 
-  if (!fromCity || !toCity || !CITIES.includes(fromCity) || !CITIES.includes(toCity)) return rejectResult();
+  // Only the origin city is mandatory. Destination and contact are optional.
+  if (!fromCity) {
+    const allCities = cityMatches(value);
+    if (allCities.length === 1) {
+      fromCity = allCities[0];
+      fromSource = "inferred";
+      if (!from) from = value;
+    }
+  }
+  if (!fromCity || !CITIES.includes(fromCity)) return rejectResult();
+
   const tripType = /(شهري|التزام شهري|طلب توصيل شهري)/.test(value)
     ? "monthly"
     : /(يومي|كل يوم|يوميا)/.test(value)
       ? "daily"
-      : fromCity === toCity ? "within_city" : "between_cities";
+      : toCity && fromCity === toCity ? "within_city"
+        : toCity ? "between_cities" : "unknown";
 
   return {
     is_clear_customer_request: true,
