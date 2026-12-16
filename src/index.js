@@ -212,7 +212,7 @@ async function reviewAndStoreTrip(candidate, env) {
 
   stage = "source_lookup";
   const source = await db(
-    `sources?id=eq.${encodeURIComponent(candidate.source_id)}&is_enabled=eq.true&permission_status=eq.approved&select=id,telegram_chat_id&limit=1`,
+    `sources?id=eq.${encodeURIComponent(candidate.source_id)}&is_enabled=eq.true&permission_status=eq.approved&select=id,telegram_chat_id,city&limit=1`,
     env
   );
   if (!source.length || String(source[0].telegram_chat_id) !== String(candidate.telegram_chat_id)) {
@@ -223,7 +223,7 @@ async function reviewAndStoreTrip(candidate, env) {
   const phone = extractSaudiMobile(candidate.message_text);
   const contactUrl = username ? "https://t.me/" + username : phone ? "https://wa.me/" + phone : null;
   stage = "local_classification";
-  const review = classifyCandidateLocal(candidate.message_text);
+  const review = classifyCandidateLocal(candidate.message_text, source[0].city || null);
 
   // For a clearly local trip, a single supported city explicitly named in the
   // message is authoritative for both endpoints. This prevents the model from
