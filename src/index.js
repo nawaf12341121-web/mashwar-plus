@@ -264,6 +264,14 @@ async function reviewAndStoreTrip(candidate, env) {
     confidence < 0.75 ||
     !CITIES.includes(review.from_city)
   ) {
+    console.warn("trip_candidate_rejected", JSON.stringify({
+      reason: "not_a_clear_confirmed_trip",
+      from_city: review.from_city || null,
+      from_city_source: review.from_city_source || null,
+      from_area: review.from_area || null,
+      trip_type: review.trip_type || null,
+      confidence: Number.isFinite(confidence) ? confidence : null
+    }));
     return { accepted: false, reason: "not_a_clear_confirmed_trip" };
   }
 
