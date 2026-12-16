@@ -56,7 +56,7 @@ function rejectResult() {
   };
 }
 
-export function classifyCandidateLocal(messageText) {
+export function classifyCandidateLocal(messageText, sourceCity = null) {
   const value = normalizeTripText(messageText);
   if (value.length < 6) return rejectResult();
 
@@ -103,8 +103,15 @@ export function classifyCandidateLocal(messageText) {
     if (allCities.length === 1) {
       fromCity = allCities[0];
       fromSource = "inferred";
-      if (!from) from = value;
     }
+  }
+  if (!from && /من\\s+/.test(value)) {
+    const originMatch = value.match(/من\\s+(.{2,100}?)(?=\\s+(?:الي|الى|لل|ل)\\s|$)/);
+    if (originMatch) from = originMatch[1].trim();
+  }
+  if (!fromCity && CITIES.includes(sourceCity)) {
+    fromCity = sourceCity;
+    fromSource = "source";
   }
   if (!fromCity || !CITIES.includes(fromCity)) return rejectResult();
 
