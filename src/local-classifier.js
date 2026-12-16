@@ -58,14 +58,14 @@ function rejectResult() {
 
 export function classifyCandidateLocal(messageText) {
   const value = normalizeTripText(messageText);
-  if (value.length < 12) return rejectResult();
+  if (value.length < 6) return rejectResult();
 
   const nonTrip = /(عذر طبي|تقرير طبي|وظيفه|توظيف|للبيع|للايجار|تاجير|تنازل|عقار|شقه|فيلا|استراحه|قطع غيار|عطور|هدايا|كهرباء|الكترونيات|اعلان|اعلانات)/;
   const driverOffer = /(متوفر\s*[0-9]*\s*مقاعد|متواجد|متواجده|يتوجه|الي يبي مشوار|اللي يبي مشوار|الي تبي مشوار|اللي تبي مشوار|للتواصل خاص|عندي مقاعد|متاح مشاوير|اوصل من)/;
   if (nonTrip.test(value) || driverOffer.test(value)) return rejectResult();
 
-  const customerIntent = /(احتاج|اختاج|ابي|ابغى|ابغا|محتاج|محتاجه|بغيت|مطلوب توصيل|ادور|ابحث عن|مين يقدر|من يقدر|مين عنده|هل يوجد|فيه احد|يوصلني|يوصلنا|توديني|تودينا|ممكن توصيل|نموذج طلب توصيل|طلب توصيل شهري|التزام شهري)/;
-  const transport = /(سواق|سائق|سايق|مشوار|توصيل|يوصل|توصل|سياره|نقل|مواصلات)/;
+  const customerIntent = /(احتاج|اختاج|ابي|ابغى|ابغا|محتاج|محتاجه|بغيت|مطلوب|طلب مشوار|ادور|ابحث عن|مين يقدر|من يقدر|مين عنده|هل يوجد|فيه احد|ابي احد|ابغى احد|احتاج احد|يوصلني|يوصلنا|توديني|تودينا|ممكن توصيل|ممكن احد|نموذج طلب توصيل|طلب توصيل شهري|التزام شهري)/;
+  const transport = /(سواق|سائق|سايق|مشوار|توصيل|يوصل|توصل|سياره|نقل|مواصلات|دوام|مدرسه|جامعه|روحه|رجعه)/;
   const hasFormFields = /مكان المنزل/.test(value) && /مكان الدوام/.test(value);
   if (!customerIntent.test(value) || (!transport.test(value) && !hasFormFields)) return rejectResult();
 
