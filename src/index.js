@@ -267,6 +267,10 @@ async function reviewAndStoreTrip(candidate, env) {
     return { accepted: false, reason: "not_a_clear_confirmed_trip" };
   }
 
+  if (!contactUrl) {
+    return { accepted: false, reason: "no_contact_method" };
+  }
+
   stage = "incoming_message_write";
   const incoming = await db("incoming_messages?on_conflict=telegram_chat_id,telegram_message_id", env, {
     method: "POST",
@@ -379,9 +383,16 @@ async function deliverTrip(trip, messageText, env) {
 
     const logId = reservation[0].id;
     try {
+      if (!publicContactUrl) {
+        await db(`delivery_logs?id=eq.${logId}`, env, {
+          method: "PATCH",
+          body: JSON.stringify({ status: "skipped", error_message: "missing_contact_method" })
+        });
+        continue;
+      }
       const payload = {
         chat_id: captain.telegram_user_id,
-        text: messageText + (publicContactUrl ? "" : "\\n\\nتنبيه: وسيلة التواصل غير موجودة في الإعلان؛ تفاصيل التواصل يحددها الكابتن عند توفرها."),
+        text: messageText,
         disable_web_page_preview: true
       };
       if (publicContactUrl) {
