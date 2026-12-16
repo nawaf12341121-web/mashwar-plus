@@ -26,7 +26,7 @@ function cityMatches(value) {
   const found = [];
   for (const [alias, city] of CITY_ALIASES) {
     const normalizedAlias = normalizeTripText(alias);
-    if (new RegExp("(^|\\\\s)" + normalizedAlias + "($|\\\\s)").test(value) && !found.includes(city)) found.push(city);
+    if (new RegExp("(^|\\s)" + normalizedAlias + "($|\\s)").test(value) && !found.includes(city)) found.push(city);
   }
   return found;
 }
@@ -99,8 +99,10 @@ export function classifyCandidateLocal(messageText, sourceCity = null, knownArea
     }
     if (work) {
       to = work[1].trim();
+      const workArea = matchArea(to, knownAreas);
       const workCities = cityMatches(to);
-      if (workCities.length === 1) { toCity = workCities[0]; toSource = "explicit"; }
+      if (workArea) { toCity = workArea.city; toSource = "area"; to = workArea.name; }
+      else if (workCities.length === 1) { toCity = workCities[0]; toSource = "explicit"; }
     }
   } else {
     const route = routeFromText(value);
