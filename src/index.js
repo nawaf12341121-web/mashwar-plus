@@ -225,7 +225,7 @@ async function reviewAndStoreTrip(candidate, env) {
   const phone = extractSaudiMobile(candidate.message_text);
   const contactUrl = username ? "https://t.me/" + username : phone ? "https://wa.me/" + phone : null;
   stage = "local_classification";
-  const review = classifyCandidateLocal(candidate.message_text, source[0].city || null, knownAreas);
+  const review = classifyCandidateLocal(candidate.message_text, null, knownAreas);
 
   // For a clearly local trip, a single supported city explicitly named in the
   // message is authoritative for both endpoints. This prevents the model from
