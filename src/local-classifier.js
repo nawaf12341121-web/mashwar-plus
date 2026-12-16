@@ -26,7 +26,7 @@ function cityMatches(value) {
   const found = [];
   for (const [alias, city] of CITY_ALIASES) {
     const normalizedAlias = normalizeTripText(alias);
-    if (new RegExp("(?:^|\s)" + normalizedAlias + "(?:$|\s)").test(value) && !found.includes(city)) found.push(city);
+    if (new RegExp("(^|\\\\s)" + normalizedAlias + "($|\\\\s)").test(value) && !found.includes(city)) found.push(city);
   }
   return found;
 }
@@ -92,8 +92,10 @@ export function classifyCandidateLocal(messageText, sourceCity = null, knownArea
     const work = value.match(/مكان الدوام\s*([^،,]{2,100}?)(?=موعد|وقت|$)/);
     if (home) {
       from = home[1].trim();
+      const homeArea = matchArea(from, knownAreas);
       const homeCities = cityMatches(from);
-      if (homeCities.length === 1) { fromCity = homeCities[0]; fromSource = "explicit"; }
+      if (homeArea) { fromCity = homeArea.city; fromSource = "area"; from = homeArea.name; }
+      else if (homeCities.length === 1) { fromCity = homeCities[0]; fromSource = "explicit"; }
     }
     if (work) {
       to = work[1].trim();
@@ -122,21 +124,22 @@ export function classifyCandidateLocal(messageText, sourceCity = null, knownArea
     }
   }
 
-  // Only the origin city is mandatory. Destination and contact are optional.
-  if (!fromCity) {
-    const allCities = cityMatches(value);
-    if (allCities.length === 1) {
-      fromCity = allCities[0];
-      fromSource = "inferred";
-    }
-  }
-  if (!from && /من\s+/.test(value)) {
-    const originMatch = value.match(/من\s+(.{2,100}?)(?=\s+(?:الي|الى|لل|ل)\s|$)/);
+  // Origin must be stated clearly in the message. Destination and contact are optional.
+  if (!from) {
+    const originMatch = value.match(/(?:^|\\s)من\\s+(.{2,120}?)(?=\\s+(?:الي|الى|لل|ل)\\s|[،,]|$)/);
     if (originMatch) from = originMatch[1].trim();
   }
-  if (!fromCity && CITIES.includes(sourceCity)) {
-    fromCity = sourceCity;
-    fromSource = "source";
+  if (from && !fromCity) {
+    const originArea = matchArea(from, knownAreas);
+    const originCities = cityMatches(from);
+    if (originArea) {
+      fromCity = originArea.city;
+      fromSource = "area";
+      from = originArea.name;
+    } else if (originCities.length === 1) {
+      fromCity = originCities[0];
+      fromSource = "explicit";
+    }
   }
   if (!fromCity || !CITIES.includes(fromCity)) return rejectResult();
 
