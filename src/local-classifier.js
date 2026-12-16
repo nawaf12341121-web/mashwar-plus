@@ -26,7 +26,7 @@ function cityMatches(value) {
   const found = [];
   for (const [alias, city] of CITY_ALIASES) {
     const normalizedAlias = normalizeTripText(alias);
-    if (new RegExp("(?:^|\\s)" + normalizedAlias + "(?:$|\\s)").test(value) && !found.includes(city)) found.push(city);
+    if (new RegExp("(?:^|\s)" + normalizedAlias + "(?:$|\s)").test(value) && !found.includes(city)) found.push(city);
   }
   return found;
 }
@@ -130,8 +130,8 @@ export function classifyCandidateLocal(messageText, sourceCity = null, knownArea
       fromSource = "inferred";
     }
   }
-  if (!from && /من\\s+/.test(value)) {
-    const originMatch = value.match(/من\\s+(.{2,100}?)(?=\\s+(?:الي|الى|لل|ل)\\s|$)/);
+  if (!from && /من\s+/.test(value)) {
+    const originMatch = value.match(/من\s+(.{2,100}?)(?=\s+(?:الي|الى|لل|ل)\s|$)/);
     if (originMatch) from = originMatch[1].trim();
   }
   if (!fromCity && CITIES.includes(sourceCity)) {
