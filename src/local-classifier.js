@@ -56,7 +56,22 @@ function rejectResult() {
   };
 }
 
-export function classifyCandidateLocal(messageText, sourceCity = null) {
+
+function matchArea(segment, knownAreas = []) {
+  const text = " " + normalizeTripText(segment) + " ";
+  const matches = [];
+  for (const area of knownAreas) {
+    const name = normalizeTripText(area.name);
+    if (!name || name === normalizeTripText(area.city)) continue;
+    const aliases = [name];
+    if (name === "حي 91") aliases.push("91");
+    const hit = aliases.some(alias => text.includes(" " + alias + " "));
+    if (hit) matches.push(area);
+  }
+  return matches.length === 1 ? matches[0] : null;
+}
+
+export function classifyCandidateLocal(messageText, sourceCity = null, knownAreas = []) {
   const value = normalizeTripText(messageText);
   if (value.length < 6) return rejectResult();
 
@@ -90,10 +105,20 @@ export function classifyCandidateLocal(messageText, sourceCity = null) {
     if (route) {
       from = route.from;
       to = route.to;
+      const fromAreaMatch = matchArea(from, knownAreas);
+      const toAreaMatch = matchArea(to, knownAreas);
       const fromCities = cityMatches(from);
       const toCities = cityMatches(to);
-      if (fromCities.length === 1) { fromCity = fromCities[0]; fromSource = "explicit"; }
-      if (toCities.length === 1) { toCity = toCities[0]; toSource = "explicit"; }
+      if (fromAreaMatch) {
+        fromCity = fromAreaMatch.city;
+        fromSource = "area";
+        from = fromAreaMatch.name;
+      } else if (fromCities.length === 1) { fromCity = fromCities[0]; fromSource = "explicit"; }
+      if (toAreaMatch) {
+        toCity = toAreaMatch.city;
+        toSource = "area";
+        to = toAreaMatch.name;
+      } else if (toCities.length === 1) { toCity = toCities[0]; toSource = "explicit"; }
     }
   }
 
