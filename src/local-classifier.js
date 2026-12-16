@@ -61,6 +61,16 @@ function matchArea(segment, knownAreas = []) {
   const normalizedSegment = normalizeTripText(segment);
   const text = " " + normalizedSegment + " ";
   const canonicalAreaCities = new Map([["العزيزيه", "الخبر"]]);
+  for (const [areaName, city] of canonicalAreaCities) {
+    if (text.includes(" " + areaName + " ")) {
+      const canonicalRows = knownAreas.filter(area =>
+        normalizeTripText(area.name) === areaName &&
+        normalizeTripText(area.city) === normalizeTripText(city)
+      );
+      return canonicalRows.length === 1 ? canonicalRows[0] : { name: "العزيزية", city };
+    }
+  }
+
   const matches = [];
   for (const area of knownAreas) {
     const name = normalizeTripText(area.name);
@@ -80,13 +90,6 @@ function matchArea(segment, knownAreas = []) {
     return canonical.length === 1 ? canonical[0] : null;
   }
 
-  // Keep the confirmed Aziziyah -> Al Khobar mapping stable even if the
-  // database area list is stale during deployment.
-  for (const [areaName, city] of canonicalAreaCities) {
-    if (text.includes(" " + areaName + " ")) {
-      return { name: "العزيزية", city };
-    }
-  }
   return null;
 }
 
