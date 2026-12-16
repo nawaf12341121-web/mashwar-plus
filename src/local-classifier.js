@@ -58,7 +58,9 @@ function rejectResult() {
 
 
 function matchArea(segment, knownAreas = []) {
-  const text = " " + normalizeTripText(segment) + " ";
+  const normalizedSegment = normalizeTripText(segment);
+  const text = " " + normalizedSegment + " ";
+  const canonicalAreaCities = new Map([["العزيزيه", "الخبر"]]);
   const matches = [];
   for (const area of knownAreas) {
     const name = normalizeTripText(area.name);
@@ -68,7 +70,24 @@ function matchArea(segment, knownAreas = []) {
     const hit = aliases.some(alias => text.includes(" " + alias + " "));
     if (hit) matches.push(area);
   }
-  return matches.length === 1 ? matches[0] : null;
+
+  if (matches.length === 1) return matches[0];
+  if (matches.length > 1) {
+    // Resolve known duplicate neighborhood names only to their confirmed city.
+    const canonical = matches.filter(area =>
+      canonicalAreaCities.get(normalizeTripText(area.name)) === normalizeTripText(area.city)
+    );
+    return canonical.length === 1 ? canonical[0] : null;
+  }
+
+  // Keep the confirmed Aziziyah -> Al Khobar mapping stable even if the
+  // database area list is stale during deployment.
+  for (const [areaName, city] of canonicalAreaCities) {
+    if (text.includes(" " + areaName + " ")) {
+      return { name: "العزيزية", city };
+    }
+  }
+  return null;
 }
 
 export function classifyCandidateLocal(messageText, sourceCity = null, knownAreas = []) {
