@@ -123,27 +123,18 @@ function toIsoDate(unixSeconds) {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
-// Cheap, conservative pre-filter: send only likely customer-trip requests to AI.
-// It intentionally checks both customer intent and transport context to avoid feeding
-// unrelated group chatter, property/job ads, and generic services into the classifier.
-const CUSTOMER_INTENT = /(احتاج|أحتاج|ابي|أبي|ابغى|أبغى|محتاج|محتاجة|مطلوب|ادور|أدور|ابحث عن|أبحث عن|مين يقدر|من يقدر|مين عنده|هل يوجد|فيه احد|فيه أحد|يوصلني|يوصلنا|توديني|تودينا|ممكن توصيل)/i;
-const TRIP_CONTEXT = /(سواق|سائق|سايق|مشوار|توصيل|يوصل|سيارة|نقل)/i;
-const CLEAR_NON_TRIP = /(عذر طبي|تقرير طبي|وظيفة|توظيف|للبيع|للإيجار|للايجار|تأجير|تنازل|عسل|مستودع|مستودعات|عقار|شقة|فيلا|استراحة|معلمة خصوصية|أبحاث علمية)/i;
-const ROUTE_PATTERN = /من\s.{2,80}\s(?:إلى|الى)\s.{2,80}/i;
-const ROUTE_CONTEXT = /(الساعة|الساعه|صباح|مساء|دوام|يومي|شهري|كل يوم)/i;
+// Broad candidate filter: do not require a perfectly phrased customer request here.
+// Telegram group posts are informal; the Worker performs the stricter final classification.
+const TRIP_CANDIDATE_HINT = /(مشوار|مشاوير|توصيل|سواق|سائق|سايق|يوصل|توصل|مواصلات|سيارة|سياره|نقل|دوام|مدرسة|مدرسه|جامعة|جامعه|مطلوب|احتاج|أحتاج|ابي|أبي|ابغى|أبغى|محتاج|محتاجه|من\\s.{2,80}\\s(?:إلى|الى|لل|ل)\\s.{2,80})/i;
 
 function classifyTripRequest(messageText) {
-  const text = String(messageText || "").replace(/\s+/g, " ").trim();
+  const text = String(messageText || "").replace(/\\s+/g, " ").trim();
   if (!text) return { accepted: false, reason: "empty" };
-  if (text.length < 12) return { accepted: false, reason: "too_short" };
-  if (CLEAR_NON_TRIP.test(text)) return { accepted: false, reason: "obvious_non_trip_topic" };
-  if (CUSTOMER_INTENT.test(text) && TRIP_CONTEXT.test(text)) {
-    return { accepted: true, reason: "customer_intent_and_trip_context" };
+  if (text.length < 6) return { accepted: false, reason: "too_short" };
+  if (TRIP_CANDIDATE_HINT.test(text)) {
+    return { accepted: true, reason: "broad_trip_candidate" };
   }
-  if (ROUTE_PATTERN.test(text) && ROUTE_CONTEXT.test(text)) {
-    return { accepted: true, reason: "route_and_schedule_context" };
-  }
-  return { accepted: false, reason: "no_customer_trip_intent" };
+  return { accepted: false, reason: "no_trip_candidate_signal" };
 }
 
 // Resolve the sender from Telegram's structured fromId peer, never from message.id.
@@ -364,7 +355,7 @@ async function processQueueRow(candidate) {
     let result = {};
     try { result = body ? JSON.parse(body) : {}; } catch {}
 
-    if (response.ok) {
+    if (response.ok && result.accepted === true) {
       await supabase(`ingest_queue?id=eq.${encodeURIComponent(candidate.id)}`, {
         method: "PATCH",
         headers: { Prefer: "return=minimal" },
@@ -376,14 +367,54 @@ async function processQueueRow(candidate) {
           last_error: null
         })
       });
-      log("candidate_reviewed", {
+      log("candidate_accepted", {
         chat_id: candidate.telegram_chat_id,
         message_id: candidate.telegram_message_id,
-        sender_verified: true,
-        accepted: result.accepted === true,
-        reason: result.reason || null,
         trip_id: result.trip_id || null,
         delivery_enabled: result.delivery_enabled === true
+      });
+      return;
+    }
+
+    // HTTP 200 only means the Worker handled the request; it does NOT mean
+    // the message became a trip. Keep the rejection reason for diagnosis.
+    if (response.ok && result.accepted === false) {
+      const rejectionReason = String(result.reason || "unspecified_worker_rejection").slice(0, 180);
+      await supabase(`ingest_queue?id=eq.${encodeURIComponent(candidate.id)}`, {
+        method: "PATCH",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({
+          status: "failed",
+          processed_at: new Date().toISOString(),
+          message_text: "",
+          sender_username: null,
+          last_error: `Worker rejected candidate: ${rejectionReason}`
+        })
+      });
+      log("candidate_rejected", {
+        chat_id: candidate.telegram_chat_id,
+        message_id: candidate.telegram_message_id,
+        reason: rejectionReason
+      });
+      return;
+    }
+
+    if (response.ok) {
+      const errorText = "Worker returned HTTP 200 without a valid accepted boolean";
+      await supabase(`ingest_queue?id=eq.${encodeURIComponent(candidate.id)}`, {
+        method: "PATCH",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({
+          status: "failed",
+          processed_at: new Date().toISOString(),
+          message_text: "",
+          sender_username: null,
+          last_error: errorText
+        })
+      });
+      log("candidate_worker_response_invalid", {
+        chat_id: candidate.telegram_chat_id,
+        message_id: candidate.telegram_message_id
       });
       return;
     }
