@@ -130,12 +130,12 @@ const TRIP_CANDIDATE_HINT = /(مشوار|مشاوير|توصيل|سواق|سائ
 
 // Independent sales-ad detector for Haraj Al Sharqia. This does not affect trip classification.
 function classifySaleAd(messageText) {
-  const text = String(messageText || "").replace(/\\s+/g, " ").trim();
+  const text = String(messageText || "").replace(/\s+/g, " ").trim();
   if (!text || text.length < 8) return { accepted: false, category: null };
-  const explicitSale = /(?:للبيع|معروض(?:ة)?\\s+للبيع|أعرض\\s+للبيع|اعلان\\s+بيع|إعلان\\s+بيع|للتنازل)/i.test(text);
+  const explicitSale = /(?:للبيع|معروض(?:ة)?\s+للبيع|أعرض\s+للبيع|اعلان\s+بيع|إعلان\s+بيع|للتنازل)/i.test(text);
   if (!explicitSale) return { accepted: false, category: null };
   // Avoid capturing service-provider ads as goods listings.
-  if (/(?:سائق|سواق|توصيل|مشاوير|نقل\\s+ركاب|صيانة|تركيب|تنظيف|خدمات)/i.test(text)
+  if (/(?:سائق|سواق|توصيل|مشاوير|نقل\s+ركاب|صيانة|تركيب|تنظيف|خدمات)/i.test(text)
       && !/(?:سيارة|سياره|سيارات|عقار|شقة|شقه|أرض|ارض|أثاث|اثاث|جوال|آيفون|ايفون|لابتوب)/i.test(text)) {
     return { accepted: false, category: null };
   }
@@ -271,7 +271,8 @@ async function saveIncomingMessage(event) {
       });
     }
   }
-\n  const classification = classifyTripRequest(text);
+
+  const classification = classifyTripRequest(text);
   if (!classification.accepted) {
     log("message_ignored_by_filter", {
       chat_id: chatId,
