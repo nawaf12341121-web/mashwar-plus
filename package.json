@@ -1,0 +1,8 @@
+{
+  "name": "mashwar-plus-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test src/local-classifier.test.js"
+  }
+}
