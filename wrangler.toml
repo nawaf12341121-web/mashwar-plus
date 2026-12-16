@@ -1,6 +1,21 @@
 name = "mashwar-plus"
 main = "src/index.js"
 compatibility_date = "2026-11-01"
+keep_vars = true
 
 [vars]
 APP_NAME = "مشوار بلس"
+ADMIN_TELEGRAM_USER_ID = "9142064515"
+
+[previews.vars]
+APP_NAME = "مشوار بلس"
+ADMIN_TELEGRAM_USER_ID = "0"
+
+[triggers]
+crons = ["0 * * * *"]
+
+[ai]
+binding = "AI"
+
+[previews.ai]
+binding = "AI"
