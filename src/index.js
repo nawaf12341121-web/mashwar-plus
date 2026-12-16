@@ -219,11 +219,13 @@ async function reviewAndStoreTrip(candidate, env) {
     return { accepted: false, reason: "source_not_approved_or_chat_mismatch" };
   }
 
+  stage = "area_lookup";
+  const knownAreas = await db("areas?is_active=eq.true&select=name,city", env);
   const username = String(candidate.sender_username || "").trim();
   const phone = extractSaudiMobile(candidate.message_text);
   const contactUrl = username ? "https://t.me/" + username : phone ? "https://wa.me/" + phone : null;
   stage = "local_classification";
-  const review = classifyCandidateLocal(candidate.message_text, source[0].city || null);
+  const review = classifyCandidateLocal(candidate.message_text, source[0].city || null, knownAreas);
 
   // For a clearly local trip, a single supported city explicitly named in the
   // message is authoritative for both endpoints. This prevents the model from
