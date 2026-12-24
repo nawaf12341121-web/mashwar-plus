@@ -133,6 +133,22 @@ export function classifyCandidateLocal(messageText, sourceCity = null, knownArea
     const originMatch = value.match(/(?:^|\s)من\s+(.{2,120}?)(?=\s+(?:الي|الى|لل|ل)\s|[،,]|$)/);
     if (originMatch) from = originMatch[1].trim();
   }
+  // If exactly one supported city is named anywhere in the message, use it
+  // as context for neighborhood endpoints that are not mapped in the areas table.
+  // Never override an endpoint already resolved to a specific city.
+  const messageCities = cityMatches(value);
+  if (messageCities.length === 1) {
+    const contextualCity = messageCities[0];
+    if (from && !fromCity) {
+      fromCity = contextualCity;
+      fromSource = "message_context";
+    }
+    if (to && !toCity) {
+      toCity = contextualCity;
+      toSource = "message_context";
+    }
+  }
+
   if (from && !fromCity) {
     const originArea = matchArea(from, knownAreas);
     const originCities = cityMatches(from);
