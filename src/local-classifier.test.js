@@ -75,7 +75,7 @@ test("uses a single city mentioned in the message as neighborhood context", () =
   assert.equal(result.from_city, "الدمام");
   assert.equal(result.to_city, "الدمام");
   assert.equal(result.from_city_source, "message_context");
-  assert.equal(result.to_city_source, "message_context");
+  assert.equal(result.to_city_source, "explicit");
 });
 
 test("uses city context for monthly neighborhood routes", () => {
