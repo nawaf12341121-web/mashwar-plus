@@ -2,6 +2,7 @@ import { classifyCandidateLocal } from "./local-classifier.js";
 import { buildContactUrl, getContactButton, cleanOutgoingTripText } from "./contact-links.js";
 
 const CITIES = ["الدمام", "الخبر", "الظهران", "القطيف", "سيهات", "صفوى", "رأس تنورة", "الجبيل", "الأحساء"];
+const ALL_CITIES = "جميع المناطق أدناه";
 
 export default {
   async fetch(request, env, ctx) {
@@ -334,7 +335,7 @@ async function reviewAndStoreTrip(candidate, env) {
 
 async function deliverTrip(trip, messageText, env) {
   const captains = await db(
-    `captains?city=eq.${encodeURIComponent(trip.from_city)}&is_active=eq.true&select=id,telegram_user_id`,
+    `captains?or=(city.eq.${encodeURIComponent(trip.from_city)},city.eq.${encodeURIComponent(ALL_CITIES)})&is_active=eq.true&select=id,telegram_user_id`,
     env
   );
   if (!captains.length) return;
@@ -466,8 +467,9 @@ async function handleUpdate(update, env) {
       if (data.startsWith("adm:activate:")) return adminActivate(q.message.chat.id, data.slice(13), env);
       return;
     }
-    const city = data.startsWith("city:") ? data.slice(5) : null;
-    if (city && CITIES.includes(city) && q.message?.chat?.type === "private") {
+    const cityChoice = data.startsWith("city:") ? data.slice(5) : null;
+    const city = cityChoice === "all" ? ALL_CITIES : cityChoice;
+    if (city && (city === ALL_CITIES || CITIES.includes(city)) && q.message?.chat?.type === "private") {
       const c = await registerCaptain(q.from, env);
       await db("captains?id=eq." + c.id, env, {
         method: "PATCH",
@@ -640,7 +642,7 @@ async function notifyExpiredTrials(env) {
 }
 
 function cityKeyboard() {
-  const rows = [];
+  const rows = [[{ text: "📍 " + ALL_CITIES, callback_data: "city:all" }]];
   for (let i = 0; i < CITIES.length; i += 2) {
     rows.push(CITIES.slice(i, i + 2).map(city => ({
       text: city,
