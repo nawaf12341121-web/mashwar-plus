@@ -46,3 +46,41 @@ test("continues to reject unrelated advertisements", () => {
   const result = classifyCandidateLocal("للبيع سيارة مستعملة في الخبر");
   assert.equal(result.is_clear_customer_request, false);
 });
+
+test("maps the saved Aziziyah neighborhood to Khobar", () => {
+  const result = classifyCandidateLocal(
+    "احتاج مشوار من العزيزية الى السويكت",
+    null,
+    [{ name: "العزيزية", city: "الخبر" }]
+  );
+  assert.equal(result.is_clear_customer_request, true);
+  assert.equal(result.from_city, "الخبر");
+  assert.equal(result.from_city_source, "area");
+});
+
+test("keeps a stated but unlisted origin for all-areas delivery", () => {
+  const result = classifyCandidateLocal(
+    "احتاج مشوار من حي غير معروف الى السويكت"
+  );
+  assert.equal(result.is_clear_customer_request, true);
+  assert.equal(result.from_city, null);
+  assert.equal(result.from_area, "حي غير معروف");
+});
+
+test("rejects a customer message with no stated origin", () => {
+  const result = classifyCandidateLocal("احتاج سائق يوصلني للمدرسة");
+  assert.equal(result.is_clear_customer_request, false);
+});
+
+test("rejects a driver availability advertisement", () => {
+  const result = classifyCandidateLocal("أنا سائق متاح للمشاوير من الخبر للدمام");
+  assert.equal(result.is_clear_customer_request, false);
+});
+
+test("does not reject a customer asking for a driver", () => {
+  const result = classifyCandidateLocal("احتاج سائق من العزيزية الى الظهران", null, [
+    { name: "العزيزية", city: "الخبر" }
+  ]);
+  assert.equal(result.is_clear_customer_request, true);
+  assert.equal(result.from_city, "الخبر");
+});
