@@ -490,7 +490,7 @@ async function handleUpdate(update, env) {
         : sub?.status === "active" && Boolean(sub.ends_at && new Date(sub.ends_at).getTime() > now);
       const deliveryEnabled = env.DELIVERY_ENABLED === "true" && env.DELIVERY_APPROVED === "true";
       const statusText = !subscriptionActive
-        ? "غير مفعّل — يحتاج اشتراك"
+        ? "يحتاج اشتراك"
         : deliveryEnabled ? "مفعّل" : "متوقف حالياً للاختبار";
       const messageText = !subscriptionActive
         ? "تم اختيار " + city + " ✅\n\nتم حفظ منطقتك، لكن انتهت التجربة أو الاشتراك.\nحالة استقبال المشاوير: " + statusText +
