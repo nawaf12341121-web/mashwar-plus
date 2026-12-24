@@ -27,7 +27,7 @@ function cityMatches(value) {
   const found = [];
   for (const [alias, city] of CITY_ALIASES) {
     const normalizedAlias = normalizeTripText(alias);
-    if (new RegExp("(^|\\\\s)" + normalizedAlias + "($|\\\\s)").test(value) && !found.includes(city)) found.push(city);
+    if (new RegExp("(^|\\s)" + normalizedAlias + "($|\\s)").test(value) && !found.includes(city)) found.push(city);
   }
   return found;
 }
@@ -35,13 +35,13 @@ function cityMatches(value) {
 function cleanArea(value) {
   return String(value || "")
     .replace(/(شهري|شهريا|يومي|يوميا|اسبوعي|اسبوعيا|كل يوم|صباح|مساء|الساعة|الساعه|موعد الذهاب|ذهاب|عودة|روحه فقط|ذهاب فقط|الذهاب فقط)/g, " ")
-    .replace(/\\s+/g, " ")
+    .replace(/\s+/g, " ")
     .trim()
     .slice(0, 100) || null;
 }
 
 function routeFromText(value) {
-  const match = value.match(/من\\s+(.{2,120}?)\\s+(?:الي|الى|لل|ل)\\s*(.{2,140})$/);
+  const match = value.match(/من\s+(.{2,120}?)\s+(?:الي|الى|لل|ل)\s*(.{2,140})$/);
   if (!match) return null;
   return { from: match[1].trim(), to: match[2].trim() };
 }
@@ -62,7 +62,7 @@ function matchArea(segment, knownAreas = []) {
   const matches = [];
   for (const area of knownAreas) {
     const normalizedName = normalizeTripText(area.name);
-    const nameWithoutHay = normalizedName.replace(/^حي\\s+/, "");
+    const nameWithoutHay = normalizedName.replace(/^حي\s+/, "");
     if (!normalizedName || normalizedName === normalizeTripText(area.city)) continue;
     const aliases = [normalizedName, nameWithoutHay].filter(Boolean);
     if (nameWithoutHay === "91") aliases.push("91");
@@ -78,7 +78,7 @@ export function classifyCandidateLocal(messageText, sourceCity = null, knownArea
   if (value.length < 6) return rejectResult();
 
   const nonTrip = /(عذر طبي|تقرير طبي|وظيفه|توظيف|للبيع|للايجار|تاجير|تنازل|عقار|شقه|فيلا|استراحه|قطع غيار|عطور|هدايا|كهرباء|الكترونيات|اعلان|اعلانات|نموذج معلومات السائق|معلومات السائق)/;
-  const driverOffer = /(?:^|\\s)(?:انا\\s+)?(?:سائق|سواق|سايق|كابتن)\\s*(?:متاح|متوفر|للتواصل|للجادين|خاص)?(?:\\s|$)|(?:متوفر|متواجِد|متواجد|متواجده|متوفره)\\s*(?:[0-9]+\\s*)?(?:مقاعد|مشاوير|توصيل|للمشاوير|للتوصيل)|عندي\\s+(?:مقاعد|سياره|سيارة|مشاوير)|الي\\s+يبي\\s+مشوار|اللي\\s+يبي\\s+مشوار|الي\\s+تبي\\s+مشوار|اللي\\s+تبي\\s+مشوار|للتواصل\\s+خاص|اوصل\\s+(?:من|الى|الي)|توصيل\\s+من\\s+.{2,80}\\s+(?:الي|الى)|رحلات\\s+(?:يوميه|يومية)|خط\\s+(?:يومي|يوميه)|متاح\\s+للتوصيل/;
+  const driverOffer = /(?:^|\s)(?:انا\s+)?(?:سائق|سواق|سايق|كابتن)\s*(?:متاح|متوفر|للتواصل|للجادين|خاص)?(?:\s|$)|(?:متوفر|متواجِد|متواجد|متواجده|متوفره)\s*(?:[0-9]+\s*)?(?:مقاعد|مشاوير|توصيل|للمشاوير|للتوصيل)|عندي\s+(?:مقاعد|سياره|سيارة|مشاوير)|الي\s+يبي\s+مشوار|اللي\s+يبي\s+مشوار|الي\s+تبي\s+مشوار|اللي\s+تبي\s+مشوار|للتواصل\s+خاص|اوصل\s+(?:من|الى|الي)|توصيل\s+من\s+.{2,80}\s+(?:الي|الى)|رحلات\s+(?:يوميه|يومية)|خط\s+(?:يومي|يوميه)|متاح\s+للتوصيل/;
   if (nonTrip.test(value) || driverOffer.test(value)) return rejectResult();
 
   const customerIntent = /(احتاج|اختاج|ابي|ابغى|ابغا|محتاج|محتاجه|بغيت|مطلوب|طلب مشوار|ادور|ابحث عن|مين يقدر|من يقدر|مين عنده|هل يوجد|فيه احد|ابي احد|ابغى احد|احتاج احد|يوصلني|يوصلنا|توديني|تودينا|ممكن توصيل|ممكن احد|نموذج طلب توصيل|طلب توصيل شهري|التزام شهري|ابحث عن توصيل|احتاج توصيل)/;
@@ -90,8 +90,8 @@ export function classifyCandidateLocal(messageText, sourceCity = null, knownArea
   let fromSource = "unknown", toSource = "unknown";
 
   if (hasFormFields) {
-    const home = value.match(/مكان المنزل\\s*([^،,]{2,100}?)(?=مكان الدوام|موعد|وقت|$)/);
-    const work = value.match(/مكان الدوام\\s*([^،,]{2,100}?)(?=موعد|وقت|$)/);
+    const home = value.match(/مكان المنزل\s*([^،,]{2,100}?)(?=مكان الدوام|موعد|وقت|$)/);
+    const work = value.match(/مكان الدوام\s*([^،,]{2,100}?)(?=موعد|وقت|$)/);
     if (home) {
       from = home[1].trim();
       const homeArea = matchArea(from, knownAreas);
@@ -130,7 +130,7 @@ export function classifyCandidateLocal(messageText, sourceCity = null, knownArea
 
   // Keep an explicit but unmapped origin; delivery will be limited to ALL_CITIES captains.
   if (!from) {
-    const originMatch = value.match(/(?:^|\\s)من\\s+(.{2,120}?)(?=\\s+(?:الي|الى|لل|ل)\\s|[،,]|$)/);
+    const originMatch = value.match(/(?:^|\s)من\s+(.{2,120}?)(?=\s+(?:الي|الى|لل|ل)\s|[،,]|$)/);
     if (originMatch) from = originMatch[1].trim();
   }
   if (from && !fromCity) {
