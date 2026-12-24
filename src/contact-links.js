@@ -30,5 +30,6 @@ export function cleanOutgoingTripText(messageText) {
   return String(messageText || "")
     .replace(unwantedNote, "")
     .replace(/(?:\r?\n|\\n){3,}/g, "\n\n")
+    .replace(/(?:\r?\n|\\n)+$/g, "")
     .trim();
 }
