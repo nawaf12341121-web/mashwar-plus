@@ -335,10 +335,17 @@ async function reviewAndStoreTrip(candidate, env) {
 }
 
 async function deliverTrip(trip, messageText, env) {
+  // Deliver to captains in either endpoint city, plus the all-areas audience.
+  // Set removes duplicate cities for within-city trips.
+  const deliveryCities = [...new Set(
+    [trip.from_city, trip.to_city].filter(city => CITIES.includes(city))
+  )];
+  deliveryCities.push(ALL_CITIES);
+  const cityFilter = deliveryCities
+    .map(city => `city.eq.${encodeURIComponent(city)}`)
+    .join(",");
   const captains = await db(
-    trip.from_city
-      ? `captains?or=(city.eq.${encodeURIComponent(trip.from_city)},city.eq.${encodeURIComponent(ALL_CITIES)})&is_active=eq.true&select=id,telegram_user_id`
-      : `captains?city=eq.${encodeURIComponent(ALL_CITIES)}&is_active=eq.true&select=id,telegram_user_id`,
+    `captains?or=(${cityFilter})&is_active=eq.true&select=id,telegram_user_id`,
     env
   );
   if (!captains.length) return;
