@@ -2,11 +2,11 @@ export function buildContactUrl({ username, phone, userId } = {}) {
   const cleanUsername = String(username || "").trim();
   if (/^[A-Za-z0-9_]{5,32}$/.test(cleanUsername)) return "https://t.me/" + cleanUsername;
 
-  const cleanPhone = String(phone || "").replace(/\D/g, "");
-  if (/^\d{10,15}$/.test(cleanPhone)) return "https://wa.me/" + cleanPhone;
-
   const cleanUserId = String(userId || "").trim();
   if (/^\d{1,20}$/.test(cleanUserId)) return "tg://user?id=" + cleanUserId;
+
+  const cleanPhone = String(phone || "").replace(/\D/g, "");
+  if (/^\d{10,15}$/.test(cleanPhone)) return "https://wa.me/" + cleanPhone;
 
   return null;
 }

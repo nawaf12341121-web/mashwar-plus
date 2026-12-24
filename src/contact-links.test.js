@@ -6,11 +6,15 @@ test("prefers a public Telegram username", () => {
   assert.equal(buildContactUrl({ username: "captain_user", phone: "966512345678", userId: "123456789" }), "https://t.me/captain_user");
 });
 
-test("uses WhatsApp when no username is available", () => {
-  assert.equal(buildContactUrl({ phone: "966512345678", userId: "123456789" }), "https://wa.me/966512345678");
+test("prefers Telegram user ID over WhatsApp when username is unavailable", () => {
+  assert.equal(buildContactUrl({ phone: "966512345678", userId: "123456789" }), "tg://user?id=123456789");
 });
 
-test("falls back to Telegram user ID", () => {
+test("uses WhatsApp only when Telegram username and user ID are unavailable", () => {
+  assert.equal(buildContactUrl({ phone: "966512345678" }), "https://wa.me/966512345678");
+});
+
+test("falls back to Telegram user ID when phone is absent", () => {
   assert.equal(buildContactUrl({ userId: "123456789" }), "tg://user?id=123456789");
 });
 
