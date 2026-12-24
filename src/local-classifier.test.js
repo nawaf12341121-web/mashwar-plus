@@ -67,6 +67,26 @@ test("keeps a stated but unlisted origin for all-areas delivery", () => {
   assert.equal(result.from_area, "حي غير معروف");
 });
 
+test("uses a single city mentioned in the message as neighborhood context", () => {
+  const result = classifyCandidateLocal(
+    "بغيت سائقه توصل بنتي بس ترجعها من حي هجر الي حي الشعله ابتدائية 22 الدمام"
+  );
+  assert.equal(result.is_clear_customer_request, true);
+  assert.equal(result.from_city, "الدمام");
+  assert.equal(result.to_city, "الدمام");
+  assert.equal(result.from_city_source, "message_context");
+  assert.equal(result.to_city_source, "message_context");
+});
+
+test("uses city context for monthly neighborhood routes", () => {
+  const result = classifyCandidateLocal(
+    "محتاج سواق شهري في الدمام من الشعلة الى الراكة من الاحد للخميس"
+  );
+  assert.equal(result.is_clear_customer_request, true);
+  assert.equal(result.from_city, "الدمام");
+  assert.equal(result.to_city, "الدمام");
+});
+
 test("rejects a customer message with no stated origin", () => {
   const result = classifyCandidateLocal("احتاج سائق يوصلني للمدرسة");
   assert.equal(result.is_clear_customer_request, false);
