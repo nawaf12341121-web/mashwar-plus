@@ -479,10 +479,26 @@ async function handleUpdate(update, env) {
         body: JSON.stringify({ city, onboarding_completed: true, updated_at: new Date().toISOString() })
       });
       await telegram("answerCallbackQuery", { callback_query_id: q.id, text: "تم حفظ مدينتك" }, env);
+      const subscriptions = await db(
+        "subscriptions?captain_id=eq." + c.id + "&select=status,trial_ends_at,ends_at,created_at&order=created_at.desc&limit=1",
+        env
+      );
+      const sub = subscriptions[0];
+      const now = Date.now();
+      const subscriptionActive = sub?.status === "trial"
+        ? Boolean(sub.trial_ends_at && new Date(sub.trial_ends_at).getTime() > now)
+        : sub?.status === "active" && Boolean(sub.ends_at && new Date(sub.ends_at).getTime() > now);
+      const deliveryEnabled = env.DELIVERY_ENABLED === "true" && env.DELIVERY_APPROVED === "true";
+      const statusText = !subscriptionActive
+        ? "غير مفعّل — يحتاج اشتراك"
+        : deliveryEnabled ? "مفعّل" : "متوقف حالياً للاختبار";
+      const messageText = !subscriptionActive
+        ? "تم اختيار " + city + " ✅\n\nتم حفظ منطقتك، لكن انتهت التجربة أو الاشتراك.\nحالة استقبال المشاوير: " + statusText +
+          "\n\nللاشتراك الشهري (10 ريال)، اكتب /subscribe."
+        : "تم اختيار " + city + " ✅\n\nسيصلك المشوار المناسب عند توفر طلب مؤكد واشتراك فعال.\n\nحالة استقبال المشاوير: " + statusText;
       return telegram("sendMessage", {
         chat_id: q.message.chat.id,
-        text: "تم اختيار " + city + " ✅\n\nسيصلك المشوار المناسب عند توفر طلب مؤكد واشتراك فعال.\n\nحالة استقبال المشاوير: " +
-          (env.DELIVERY_ENABLED === "true" && env.DELIVERY_APPROVED === "true" ? "مفعّل" : "متوقف حالياً للاختبار")
+        text: messageText
       }, env);
     }
     return telegram("answerCallbackQuery", { callback_query_id: q.id }, env);
