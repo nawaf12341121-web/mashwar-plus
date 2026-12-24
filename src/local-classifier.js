@@ -26,7 +26,7 @@ function cityMatches(value) {
   const found = [];
   for (const [alias, city] of CITY_ALIASES) {
     const normalizedAlias = normalizeTripText(alias);
-    if (new RegExp("(^|\\\\s)" + normalizedAlias + "($|\\\\s)").test(value) && !found.includes(city)) found.push(city);
+    if (new RegExp("(^|\\s)" + normalizedAlias + "($|\\s)").test(value) && !found.includes(city)) found.push(city);
   }
   return found;
 }
@@ -40,7 +40,7 @@ function cleanArea(value) {
 }
 
 function routeFromText(value) {
-  const match = value.match(/من\s+(.{2,120}?)\s+(?:الي|لل|ل)\s*(.{2,140})$/);
+  const match = value.match(/من\s+(.{2,120}?)\s+(?:الي|الى|لل|ل)\s*(.{2,140})$/);
   if (!match) return null;
   return { from: match[1].trim(), to: match[2].trim() };
 }
