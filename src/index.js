@@ -227,7 +227,7 @@ async function reviewAndStoreTrip(candidate, env) {
   const phone = extractSaudiMobile(candidate.message_text);
   const contactUrl = buildContactUrl({ username, phone, userId: candidate.sender_telegram_user_id });
   stage = "local_classification";
-  const review = classifyCandidateLocal(candidate.message_text, null, knownAreas);
+  const review = classifyCandidateLocal(candidate.message_text, source[0].city || null, knownAreas);
 
   // For a clearly local trip, a single supported city explicitly named in the
   // message is authoritative for both endpoints. This prevents the model from
@@ -264,7 +264,8 @@ async function reviewAndStoreTrip(candidate, env) {
     review.is_driver_or_service_ad !== false ||
     !Number.isFinite(confidence) ||
     confidence < 0.75 ||
-    !CITIES.includes(review.from_city)
+    !review.from_area ||
+    (review.from_city !== null && !CITIES.includes(review.from_city))
   ) {
     return { accepted: false, reason: "not_a_clear_confirmed_trip" };
   }
@@ -335,7 +336,9 @@ async function reviewAndStoreTrip(candidate, env) {
 
 async function deliverTrip(trip, messageText, env) {
   const captains = await db(
-    `captains?or=(city.eq.${encodeURIComponent(trip.from_city)},city.eq.${encodeURIComponent(ALL_CITIES)})&is_active=eq.true&select=id,telegram_user_id`,
+    trip.from_city
+      ? `captains?or=(city.eq.${encodeURIComponent(trip.from_city)},city.eq.${encodeURIComponent(ALL_CITIES)})&is_active=eq.true&select=id,telegram_user_id`
+      : `captains?city=eq.${encodeURIComponent(ALL_CITIES)}&is_active=eq.true&select=id,telegram_user_id`,
     env
   );
   if (!captains.length) return;
