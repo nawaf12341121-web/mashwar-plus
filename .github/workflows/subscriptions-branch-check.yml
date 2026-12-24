@@ -1,11 +1,21 @@
 name: Subscription branch checks
 
 on:
+  push:
+    branches:
+      - feat/bot-trip-delivery
+    paths:
+      - "src/**"
+      - "scripts/test-local-classifier.mjs"
+      - "wrangler.toml"
+      - "supabase/migrations/**"
+      - ".github/workflows/subscriptions-branch-check.yml"
   pull_request:
     branches:
       - feat/bot-trip-delivery
     paths:
-      - "src/index.js"
+      - "src/**"
+      - "scripts/test-local-classifier.mjs"
       - "wrangler.toml"
       - "supabase/migrations/**"
       - ".github/workflows/subscriptions-branch-check.yml"
@@ -20,6 +30,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Run classifier unit tests
+        run: node --experimental-default-type=module --test src/local-classifier.test.js
+      - name: Run offline classifier regression checks
+        run: node --experimental-default-type=module scripts/test-local-classifier.mjs
       - name: Check Worker JavaScript syntax
         run: node --check src/index.js
       - name: Check Wrangler TOML syntax
