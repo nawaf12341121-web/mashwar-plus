@@ -1,4 +1,5 @@
 import { classifyCandidateLocal } from "./local-classifier.js";
+import { buildContactUrl, getContactButton, cleanOutgoingTripText } from "./contact-links.js";
 
 const CITIES = ["الدمام", "الخبر", "الظهران", "القطيف", "سيهات", "صفوى", "رأس تنورة", "الجبيل", "الأحساء"];
 
@@ -223,7 +224,7 @@ async function reviewAndStoreTrip(candidate, env) {
   const knownAreas = await db("areas?is_active=eq.true&select=name,city", env);
   const username = String(candidate.sender_username || "").trim();
   const phone = extractSaudiMobile(candidate.message_text);
-  const contactUrl = username ? "https://t.me/" + username : phone ? "https://wa.me/" + phone : null;
+  const contactUrl = buildContactUrl({ username, phone, userId: candidate.sender_telegram_user_id });
   stage = "local_classification";
   const review = classifyCandidateLocal(candidate.message_text, null, knownAreas);
 
@@ -310,7 +311,7 @@ async function reviewAndStoreTrip(candidate, env) {
       contact_user_id: candidate.sender_telegram_user_id,
       contact_username: username || null,
       contact_url: contactUrl,
-      contact_available: Boolean(username || phone),
+      contact_available: Boolean(contactUrl),
       status: "active"
     }])
   });
@@ -355,15 +356,8 @@ async function deliverTrip(trip, messageText, env) {
     return false;
   });
 
-  const contactPrefix = "https://t.me/";
-  const contactName = typeof trip.contact_url === "string" && trip.contact_url.startsWith(contactPrefix)
-    ? trip.contact_url.slice(contactPrefix.length)
-    : "";
-  const isTelegramContact = /^[A-Za-z0-9_]{5,32}$/.test(contactName);
-  const whatsappMatch = typeof trip.contact_url === "string"
-    ? trip.contact_url.match(/^https:\/\/wa\.me\/(\d{10,15})$/)
-    : null;
-  const publicContactUrl = isTelegramContact || whatsappMatch ? trip.contact_url : null;
+  const contactButton = getContactButton(trip.contact_url);
+  const outgoingMessageText = cleanOutgoingTripText(messageText);
   
   for (const captain of eligible) {
     const reservation = await db("delivery_logs?on_conflict=trip_id,captain_id", env, {
@@ -381,17 +375,15 @@ async function deliverTrip(trip, messageText, env) {
     try {
       const payload = {
         chat_id: captain.telegram_user_id,
-        text: messageText + (publicContactUrl ? "" : "\\n\\nتنبيه: وسيلة التواصل غير موجودة في الإعلان؛ تفاصيل التواصل يحددها الكابتن عند توفرها."),
-        disable_web_page_preview: true
-      };
-      if (publicContactUrl) {
-        payload.reply_markup = {
+        text: outgoingMessageText,
+        disable_web_page_preview: true,
+        reply_markup: {
           inline_keyboard: [[{
-            text: isTelegramContact ? "تواصل مع صاحب الطلب" : "تواصل عبر واتساب",
-            url: publicContactUrl
+            text: contactButton?.text || "تواصل مع صاحب الطلب",
+            url: contactButton?.url || "tg://user?id=" + trip.contact_user_id
           }]]
-        };
-      }
+        }
+      };
       const sent = await telegram("sendMessage", payload, env);
       await db(`delivery_logs?id=eq.${logId}`, env, {
         method: "PATCH",
