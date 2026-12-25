@@ -293,7 +293,6 @@ export async function classifyCandidateWithAI(messageText, sourceCity = null, kn
     toSource = "area";
   }
 
-  const mentionedCities = cityMatches(normalizedMessage);
   if (mentionedCities.length === 1) {
     if (!fromCity) { fromCity = mentionedCities[0]; fromSource = "message_context"; }
     if (groundedTo && !toCity) { toCity = mentionedCities[0]; toSource = "message_context"; }
