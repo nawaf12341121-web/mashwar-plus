@@ -235,3 +235,29 @@ test("AI semantic review returns null when the AI binding is unavailable", async
 });
 
 // AI review contract tests also run in the branch CI.
+
+
+test("AI semantic review drops an invented destination area", async () => {
+  const ai = {
+    run: async () => ({
+      response: {
+        classification: "customer_request",
+        confidence: 0.92,
+        from_area: "حي طيبة",
+        to_area: "حي الشاطئ",
+        from_city: "الدمام",
+        to_city: "الدمام",
+        trip_type: "within_city"
+      }
+    })
+  };
+  const result = await classifyCandidateWithAI(
+    "أحتاج سائق من حي طيبة إلى الجامعة في الدمام",
+    null,
+    [],
+    ai
+  );
+  assert.equal(result.is_clear_customer_request, true);
+  assert.equal(result.to_area, null);
+  assert.equal(result.to_city, "الدمام");
+});
