@@ -34,7 +34,8 @@ function cityMatches(value) {
 
 function cleanArea(value) {
   return String(value || "")
-    .replace(/(شهري|شهريا|يومي|يوميا|اسبوعي|اسبوعيا|كل يوم|صباح|مساء|الساعة|الساعه|موعد الذهاب|ذهاب|عودة|روحه فقط|ذهاب فقط|الذهاب فقط)/g, " ")
+    .replace(/\b(?:اليوم|بكره|غدا|غداً|مساء|صباح|الساعة|الساعه|الساع|وقت|التواصل|للتواصل|خاص|يعلمني|الله يسعدكم)\b.*$/g, " ")
+    .replace(/(شهري|شهريا|يومي|يوميا|اسبوعي|اسبوعيا|كل يوم|موعد الذهاب|ذهاب|عودة|روحه فقط|ذهاب فقط|الذهاب فقط)/g, " ")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 100) || null;
@@ -46,10 +47,10 @@ function routeFromText(value) {
   return { from: match[1].trim(), to: match[2].trim() };
 }
 
-function rejectResult() {
+function rejectResult(isDriverOrServiceAd = false) {
   return {
     is_clear_customer_request: false,
-    is_driver_or_service_ad: false,
+    is_driver_or_service_ad: isDriverOrServiceAd,
     confidence: 0,
     from_city: null, from_city_source: "unknown", from_area: null,
     to_city: null, to_city_source: "unknown", to_area: null,
@@ -69,7 +70,6 @@ function matchArea(segment, knownAreas = []) {
     const hit = aliases.some(alias => text.includes(" " + alias + " "));
     if (hit && !matches.some(item => normalizeTripText(item.name) === normalizedName)) matches.push(area);
   }
-  // Ambiguous neighborhood names must not be assigned to an arbitrary city.
   return matches.length === 1 ? matches[0] : null;
 }
 
@@ -78,13 +78,20 @@ export function classifyCandidateLocal(messageText, sourceCity = null, knownArea
   if (value.length < 6) return rejectResult();
 
   const nonTrip = /(عذر طبي|تقرير طبي|وظيفه|توظيف|للبيع|للايجار|تاجير|تنازل|عقار|شقه|فيلا|استراحه|قطع غيار|عطور|هدايا|كهرباء|الكترونيات|اعلان|اعلانات|نموذج معلومات السائق|معلومات السائق)/;
-  const driverOffer = /(?:^|\s)انا\s+(?:سائق|سواق|سايق|كابتن)(?:\s|$)|(?:سائق|سواق|سايق|كابتن)\s+(?:متاح|متوفر|للتواصل|للجادين|خاص)|(?:متوفر|متواجد|متواجده|متوفره)\s*(?:[0-9]+\s*)?(?:مقاعد|مشاوير|توصيل|للمشاوير|للتوصيل)|عندي\s+(?:مقاعد|سياره|مشاوير)|الي\s+يبي\s+مشوار|اللي\s+يبي\s+مشوار|الي\s+تبي\s+مشوار|اللي\s+تبي\s+مشوار|للتواصل\s+خاص|اوصل\s+(?:من|الى|الي)|رحلات\s+(?:يوميه|يومية)|خط\s+(?:يومي|يوميه)|متاح\s+للتوصيل/;
-  if (nonTrip.test(value) || driverOffer.test(value)) return rejectResult();
+  const driverOffer = /(?:^|\s)انا\s+(?:سائق|سواق|سايق|كابتن)(?:\s|$)|(?:سائق|سواق|سايق|كابتن)\s+(?:متاح|متوفر|للتواصل|للجادين|خاص)|(?:متوفر|متواجد|متواجده|متوفره)\s*(?:[0-9]+\s*)?(?:مقاعد|مشاوير|توصيل|للمشاوير|للتوصيل)|عندي\s+(?:مقاعد|سياره|مشاوير)|الي\s+يبي\s+مشوار|اللي\s+يبي\s+مشوار|الي\s+تبي\s+مشوار|اللي\s+تبي\s+مشوار|اوصل\s+(?:من|الى|الي)|رحلات\s+(?:يوميه|يومية)|خط\s+(?:يومي|يوميه)|متاح\s+للتوصيل/;
+  if (nonTrip.test(value)) return rejectResult(false);
+  if (driverOffer.test(value)) return rejectResult(true);
 
+  const route = routeFromText(value);
   const customerIntent = /(احتاج|اختاج|ابي|ابغى|ابغا|محتاج|محتاجه|بغيت|مطلوب|طلب مشوار|ادور|ابحث عن|مين يقدر|من يقدر|مين عنده|هل يوجد|فيه احد|ابي احد|ابغى احد|احتاج احد|يوصلني|يوصلنا|توديني|تودينا|ممكن توصيل|ممكن احد|نموذج طلب توصيل|طلب توصيل شهري|التزام شهري|ابحث عن توصيل|احتاج توصيل)/;
+  const askingForDriver = /(منكم\s+يعرف|الي\s+منكم\s+يعرف|اللي\s+منكم\s+يعرف|الي\s+يعرف|اللي\s+يعرف|من\s+يعرف|احد\s+يعرف|تعرفون\s+(?:سواق|سائق)|يعرف\s+(?:سواق|سائق))/;
+  const directRouteRequest = Boolean(route) && /(مشوار|مشاوير|توصيل|نقل|سواق|سائق|سايق|يوصل|توصل|مواصلات)/.test(value);
   const transport = /(سواق|سائق|سايق|مشوار|توصيل|يوصل|توصل|سياره|نقل|مواصلات|دوام|مدرسه|جامعه|روحه|رجعه)/;
   const hasFormFields = /مكان المنزل/.test(value) && /مكان الدوام/.test(value);
-  if (!customerIntent.test(value) || (!transport.test(value) && !hasFormFields)) return rejectResult();
+  if (
+    (!customerIntent.test(value) && !askingForDriver.test(value) && !directRouteRequest) ||
+    (!transport.test(value) && !hasFormFields)
+  ) return rejectResult(false);
 
   let from = null, to = null, fromCity = null, toCity = null;
   let fromSource = "unknown", toSource = "unknown";
@@ -106,36 +113,29 @@ export function classifyCandidateLocal(messageText, sourceCity = null, knownArea
       if (workArea) { toCity = workArea.city; toSource = "area"; to = workArea.name; }
       else if (workCities.length === 1) { toCity = workCities[0]; toSource = "explicit"; }
     }
-  } else {
-    const route = routeFromText(value);
-    if (route) {
-      from = route.from;
-      to = route.to;
-      const fromAreaMatch = matchArea(from, knownAreas);
-      const toAreaMatch = matchArea(to, knownAreas);
-      const fromCities = cityMatches(from);
-      const toCities = cityMatches(to);
-      if (fromAreaMatch) {
-        fromCity = fromAreaMatch.city;
-        fromSource = "area";
-        from = fromAreaMatch.name;
-      } else if (fromCities.length === 1) { fromCity = fromCities[0]; fromSource = "explicit"; }
-      if (toAreaMatch) {
-        toCity = toAreaMatch.city;
-        toSource = "area";
-        to = toAreaMatch.name;
-      } else if (toCities.length === 1) { toCity = toCities[0]; toSource = "explicit"; }
-    }
+  } else if (route) {
+    from = route.from;
+    to = route.to;
+    const fromAreaMatch = matchArea(from, knownAreas);
+    const toAreaMatch = matchArea(to, knownAreas);
+    const fromCities = cityMatches(from);
+    const toCities = cityMatches(to);
+    if (fromAreaMatch) {
+      fromCity = fromAreaMatch.city;
+      fromSource = "area";
+      from = fromAreaMatch.name;
+    } else if (fromCities.length === 1) { fromCity = fromCities[0]; fromSource = "explicit"; }
+    if (toAreaMatch) {
+      toCity = toAreaMatch.city;
+      toSource = "area";
+      to = toAreaMatch.name;
+    } else if (toCities.length === 1) { toCity = toCities[0]; toSource = "explicit"; }
   }
 
-  // Keep an explicit but unmapped origin; delivery will be limited to ALL_CITIES captains.
   if (!from) {
     const originMatch = value.match(/(?:^|\s)من\s+(.{2,120}?)(?=\s+(?:الي|الى|لل|ل)\s|[،,]|$)/);
     if (originMatch) from = originMatch[1].trim();
   }
-  // If exactly one supported city is named anywhere in the message, use it
-  // as context for neighborhood endpoints that are not mapped in the areas table.
-  // Never override an endpoint already resolved to a specific city.
   const messageCities = cityMatches(value);
   if (messageCities.length === 1) {
     const contextualCity = messageCities[0];
@@ -161,7 +161,7 @@ export function classifyCandidateLocal(messageText, sourceCity = null, knownArea
       fromSource = "explicit";
     }
   }
-  if (!from) return rejectResult();
+  if (!from) return rejectResult(false);
   if (fromCity && !CITIES.includes(fromCity)) fromCity = null;
 
   const tripType = /(شهري|التزام شهري|طلب توصيل شهري)/.test(value)
