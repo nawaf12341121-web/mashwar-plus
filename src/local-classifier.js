@@ -219,10 +219,10 @@ export async function classifyCandidateWithAI(messageText, sourceCity = null, kn
     "أنت مراجع بشري خبير لرسائل مجموعات المشاوير في المنطقة الشرقية بالسعودية.",
     "صنّف نية كاتب الرسالة ومعناها، ولا تعتمد على كلمة منفردة أو تطابق حرفي.",
     "customer_request: الكاتب عميل يبحث عن سائق/توصيل أو يطلب مشواراً لنفسه أو لشخص آخر، حتى لو قال: من يعرف سواق، مطلوب سائق، أبي أحد يوصل بنتي، أو كتب المسار مباشرة بصيغة مشوار.",
-    "driver_offer: الكاتب نفسه يعرض القيادة أو المقاعد أو خدمة التوصيل أو يعلن أنه متاح، حتى لو كتب المسار نفسه. أمثلة: متوفر من الخبر للدمام، عندي مشوار، أوصل طالبات، أنا سائق.",
+    "driver_offer: الكاتب نفسه يعرض القيادة أو المقاعد أو خدمة التوصيل أو يعلن أنه متاح، مثل: أنا أوصل، عندي مقاعد، عندي سيارة للتوصيل، أو أطلع يومياً من الخبر للدمام وأبحث عن ركاب.",
     "unrelated: الرسالة ليست طلب مشوار ولا عرض خدمة نقل.",
     "unclear: لا توجد قرائن كافية لتحديد النية؛ لا تخمّن.",
-    "انتبه للفرق بين طلب سائق (العميل يبحث عن سائق) وعرض سائق (السائق يبحث عن راكب). كلمات مثل خاص، التواصل، متوفر وحدها لا تحسم التصنيف.",
+    "انتبه للفرق بين طلب سائق (العميل يبحث عن سائق) وعرض سائق (السائق يبحث عن راكب). كلمات مثل خاص، التواصل، متوفر، عندي مشوار وحدها لا تحسم التصنيف. إذا قال عندي مشوار وأحتاج سائق أو أحد يوصلني فهذا طلب عميل. وإذا سأل هل يوجد سائق متاح فهذا طلب عميل، أما إذا أعلن أنه هو المتاح للتوصيل فهذا عرض سائق.",
     "اقبل اختلاف اللهجة والأخطاء الإملائية وحذف/إضافة كلمة، وافهم الجملة كاملة.",
     "لا تعتبر الإعلان عن وظيفة أو بيع سيارة أو إعلاناً عاماً طلب مشوار.",
     "لا تصنّفها customer_request إلا إذا كان هناك طلب فعلي واضح، ونقطة انطلاق مذكورة يمكن استخراجها. إذا لا توجد نقطة انطلاق، اترك from_area null.",
@@ -246,7 +246,7 @@ export async function classifyCandidateWithAI(messageText, sourceCity = null, kn
     ],
     response_format: { type: "json_schema", json_schema: schema },
     temperature: 0,
-    max_tokens: 180
+    max_tokens: 120
   });
 
   let data = response?.response ?? response?.result ?? response;
@@ -274,13 +274,16 @@ export async function classifyCandidateWithAI(messageText, sourceCity = null, kn
   // Require the extracted origin to be grounded in the original message.
   if (!normalizedFrom || normalizedFrom.length < 2 || !normalizedMessage.includes(normalizedFrom)) return null;
 
-  let fromCity = CITIES.includes(data.from_city) ? data.from_city : null;
-  let toCity = CITIES.includes(data.to_city) ? data.to_city : null;
+  const mentionedCities = cityMatches(normalizedMessage);
+  let fromCity = CITIES.includes(data.from_city) && mentionedCities.includes(data.from_city) ? data.from_city : null;
+  let toCity = CITIES.includes(data.to_city) && mentionedCities.includes(data.to_city) ? data.to_city : null;
   let fromSource = fromCity ? "ai_explicit" : "unknown";
   let toSource = toCity ? "ai_explicit" : "unknown";
 
   const fromAreaMatch = matchArea(from, knownAreas);
-  const toAreaMatch = to ? matchArea(to, knownAreas) : null;
+  const normalizedTo = normalizeTripText(to);
+  const groundedTo = to && normalizedTo && normalizedMessage.includes(normalizedTo) ? to : "";
+  const toAreaMatch = groundedTo ? matchArea(groundedTo, knownAreas) : null;
   if (fromAreaMatch) {
     fromCity = fromAreaMatch.city;
     fromSource = "area";
@@ -293,7 +296,7 @@ export async function classifyCandidateWithAI(messageText, sourceCity = null, kn
   const mentionedCities = cityMatches(normalizedMessage);
   if (mentionedCities.length === 1) {
     if (!fromCity) { fromCity = mentionedCities[0]; fromSource = "message_context"; }
-    if (to && !toCity) { toCity = mentionedCities[0]; toSource = "message_context"; }
+    if (groundedTo && !toCity) { toCity = mentionedCities[0]; toSource = "message_context"; }
   }
 
   const tripType = ["monthly", "daily", "one_time", "within_city", "between_cities"].includes(data.trip_type)
@@ -309,7 +312,7 @@ export async function classifyCandidateWithAI(messageText, sourceCity = null, kn
     from_area: cleanArea(from),
     to_city: toCity,
     to_city_source: toSource,
-    to_area: to ? cleanArea(to) : null,
+    to_area: groundedTo ? cleanArea(groundedTo) : null,
     trip_type: tripType,
     ai_classification: classification
   };
