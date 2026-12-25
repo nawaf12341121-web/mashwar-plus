@@ -233,3 +233,5 @@ test("AI semantic review returns null when the AI binding is unavailable", async
   const result = await classifyCandidateWithAI("مشوار من الدمام إلى الخبر", null, [], null);
   assert.equal(result, null);
 });
+
+// AI review contract tests also run in the branch CI.
