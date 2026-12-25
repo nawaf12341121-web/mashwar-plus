@@ -1,4 +1,4 @@
-import { classifyCandidateLocal, classifyCandidateWithAI } from "./local-classifier.js";
+import { classifyCandidateLocal } from "./local-classifier.js";
 import { buildContactUrl, getContactButton, cleanOutgoingTripText } from "./contact-links.js";
 
 const CITIES = ["الدمام", "الخبر", "الظهران", "القطيف", "سيهات", "صفوى", "رأس تنورة", "الجبيل", "الأحساء"];
@@ -227,21 +227,7 @@ async function reviewAndStoreTrip(candidate, env) {
   const phone = extractSaudiMobile(candidate.message_text);
   const contactUrl = buildContactUrl({ username, phone, userId: candidate.sender_telegram_user_id });
   stage = "local_classification";
-  const localReview = classifyCandidateLocal(candidate.message_text, source[0].city || null, knownAreas);
-  let aiReview = null;
-  try {
-    aiReview = await classifyCandidateWithAI(
-      candidate.message_text,
-      source[0].city || null,
-      knownAreas,
-      env.AI
-    );
-  } catch (error) {
-    console.error("ai_classification_failed", String(error?.message || error).slice(0, 160));
-  }
-  // AI is the primary semantic reviewer. The existing local classifier remains
-  // a safe fallback if the AI binding is unavailable or returns invalid output.
-  const review = aiReview || localReview;
+  const review = classifyCandidateLocal(candidate.message_text, source[0].city || null, knownAreas);
 
   // For a clearly local trip, a single supported city explicitly named in the
   // message is authoritative for both endpoints. This prevents the model from
