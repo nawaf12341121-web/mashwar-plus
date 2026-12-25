@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyCandidateLocal } from "./local-classifier.js";
+import { classifyCandidateLocal, classifyCandidateWithAI } from "./local-classifier.js";
 
 test("recognizes supported city names in a direct route", () => {
   const result = classifyCandidateLocal("احتاج مشوار من الخبر الى الدمام");
@@ -134,4 +134,102 @@ test("does not reject a customer asking for a driver", () => {
   ]);
   assert.equal(result.is_clear_customer_request, true);
   assert.equal(result.from_city, "الخبر");
+});
+
+
+test("AI semantic review rejects a driver offer even when it contains a route", async () => {
+  const ai = {
+    run: async (model, input) => ({
+      response: {
+        classification: "driver_offer",
+        confidence: 0.98,
+        from_area: null,
+        to_area: null,
+        from_city: null,
+        to_city: null,
+        trip_type: "unknown"
+      }
+    })
+  };
+  const result = await classifyCandidateWithAI(
+    "متوفر توصيل من الدمام إلى الخبر والتواصل خاص",
+    null,
+    [],
+    ai
+  );
+  assert.equal(result.is_clear_customer_request, false);
+  assert.equal(result.is_driver_or_service_ad, true);
+});
+
+test("AI semantic review accepts a customer asking who knows a driver", async () => {
+  const ai = {
+    run: async () => ({
+      response: {
+        classification: "customer_request",
+        confidence: 0.94,
+        from_area: "حي طيبة",
+        to_area: "حي المنار",
+        from_city: "الدمام",
+        to_city: "الدمام",
+        trip_type: "within_city"
+      }
+    })
+  };
+  const result = await classifyCandidateWithAI(
+    "اللي يعرف سواق ينقل بنتي من حي طيبه إلى حي المنار الدمام يعلمني",
+    null,
+    [],
+    ai
+  );
+  assert.equal(result.is_clear_customer_request, true);
+  assert.equal(result.is_driver_or_service_ad, false);
+  assert.equal(result.from_area, "حي طيبه");
+  assert.equal(result.from_city, "الدمام");
+});
+
+test("AI semantic review refuses an invented origin not present in the message", async () => {
+  const ai = {
+    run: async () => ({
+      response: {
+        classification: "customer_request",
+        confidence: 0.99,
+        from_area: "حي الشاطئ",
+        to_area: "الجامعة",
+        from_city: "الدمام",
+        to_city: "الدمام",
+        trip_type: "within_city"
+      }
+    })
+  };
+  const result = await classifyCandidateWithAI(
+    "أحتاج سائق من حي طيبة إلى الجامعة في الدمام",
+    null,
+    [],
+    ai
+  );
+  assert.equal(result, null);
+});
+
+test("AI semantic review does not classify a vague message as a trip", async () => {
+  const ai = {
+    run: async () => ({
+      response: {
+        classification: "unclear",
+        confidence: 0.91,
+        from_area: null,
+        to_area: null,
+        from_city: null,
+        to_city: null,
+        trip_type: "unknown"
+      }
+    })
+  };
+  const result = await classifyCandidateWithAI("الله يوفق الجميع", null, [], ai);
+  assert.equal(result.is_clear_customer_request, false);
+  assert.equal(result.is_driver_or_service_ad, false);
+});
+
+test("AI semantic review returns null when the AI binding is unavailable", async () => {
+  const result = await classifyCandidateWithAI("مشوار من الدمام إلى الخبر", null, [], null);
+  assert.equal(result, null);
 });
