@@ -183,7 +183,7 @@ test("AI semantic review accepts a customer asking who knows a driver", async ()
   );
   assert.equal(result.is_clear_customer_request, true);
   assert.equal(result.is_driver_or_service_ad, false);
-  assert.equal(result.from_area, "حي طيبه");
+  assert.equal(result.from_area, "حي طيبة");
   assert.equal(result.from_city, "الدمام");
 });
 
