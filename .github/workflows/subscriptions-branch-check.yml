@@ -30,8 +30,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Run classifier unit tests
-        run: node --experimental-default-type=module --test src/local-classifier.test.js
+      - name: Run classifier and contact-link unit tests
+        run: node --experimental-default-type=module --test src/*.test.js
       - name: Run offline classifier regression checks
         run: node --experimental-default-type=module scripts/test-local-classifier.mjs
       - name: Check Worker JavaScript syntax
