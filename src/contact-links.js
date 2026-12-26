@@ -34,7 +34,7 @@ export function inspectForwardedMessage(message = {}) {
   const origin = message.forward_origin || null;
   const legacyUser = message.forward_from || null;
   const text = String(message.text || message.caption || "");
-  const phoneMatch = text.match(/(?:^|[^\d])((?:00966|\\+?966|0)?[\\s().-]*5(?:[\\s().-]*\d){8})(?!\d)/);
+  const phoneMatch = text.match(/(?:^|[^\d])((?:00966|\+?966|0)?[\s().-]*5(?:[\s().-]*\d){8})(?!\d)/);
   let phone = null;
   if (phoneMatch) {
     let digits = phoneMatch[1].replace(/\D/g, "");
