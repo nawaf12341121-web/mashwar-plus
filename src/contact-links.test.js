@@ -25,7 +25,7 @@ test("rejects invalid user IDs", () => {
 });
 
 test("keeps username and WhatsApp buttons", () => {
-  assert.equal(getContactButton("https://t.me/captain_user").text, "تواصل مع صاحب الطلب");
+  assert.equal(getContactButton("https://t.me/captain_user").text, "محادثة مباشرة");
   assert.equal(getContactButton("https://wa.me/966512345678").text, "تواصل عبر واتساب");
 });
 
