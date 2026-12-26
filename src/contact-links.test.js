@@ -14,16 +14,14 @@ test("uses WhatsApp only when Telegram username and user ID are unavailable", ()
   assert.equal(buildContactUrl({ phone: "966512345678" }), "https://wa.me/966512345678");
 });
 
-test("does not invent a contact button URL from a numeric Telegram ID alone", () => {
-  assert.equal(buildContactUrl({ userId: "123456789" }), null);
+test("uses Telegram profile fallback when only a valid numeric user ID is available", () => {
+  assert.equal(buildContactUrl({ userId: "8996874271" }), "tg://user?id=8996874271");
+  assert.equal(getContactButton("tg://user?id=8996874271").text, "عرض حساب صاحب المشوار");
 });
 
 test("rejects invalid user IDs", () => {
   assert.equal(buildContactUrl({ userId: "12x45" }), null);
-});
-
-test("rejects Telegram numeric-ID deep links as Bot API inline buttons", () => {
-  assert.equal(getContactButton("tg://user?id=123456789"), null);
+  assert.equal(buildContactUrl({ userId: "123" }), null);
 });
 
 test("keeps username and WhatsApp buttons", () => {
