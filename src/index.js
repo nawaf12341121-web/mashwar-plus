@@ -1,5 +1,5 @@
 import { classifyCandidateLocal } from "./local-classifier.js";
-import { buildContactUrl, getContactButton, cleanOutgoingTripText } from "./contact-links.js";
+import { buildContactUrl, getContactButton, cleanOutgoingTripText, inspectForwardedMessage } from "./contact-links.js";
 
 const CITIES = ["الدمام", "الخبر", "الظهران", "القطيف", "سيهات", "صفوى", "رأس تنورة", "الجبيل", "الأحساء"];
 const ALL_CITIES = "جميع المناطق أدناه";
@@ -414,12 +414,44 @@ function isAdmin(id, env) {
   return Boolean(env.ADMIN_TELEGRAM_USER_ID) && String(id || "") === String(env.ADMIN_TELEGRAM_USER_ID);
 }
 
+async function reportForwardedMessage(chatId, message, env) {
+  const result = inspectForwardedMessage(message);
+  const originLabels = {
+    user: "حساب مستخدم",
+    hidden_user: "مستخدم أخفى هويته",
+    chat: "رسالة باسم مجموعة أو محادثة",
+    channel: "منشور قناة",
+    unknown: "غير معروف"
+  };
+  const contactButton = getContactButton(result.contactUrl);
+  const lines = [
+    "فحص رسالة محوّلة — اختبار فقط",
+    "لم تُحفظ الرسالة ولم تُرسل للكباتن.",
+    "",
+    "مصدر التحويل: " + (originLabels[result.originType] || result.originType),
+    "الاسم الظاهر: " + (result.senderName || "غير متاح"),
+    "معرّف مستخدم في بيانات تيليجرام: " + (result.hasSenderUserId ? "نعم" : "لا"),
+    "اسم المستخدم: " + (result.username ? "@" + result.username : "غير متاح"),
+    "التواصل المباشر: " + (contactButton ? (result.contactUrl.startsWith("https://t.me/") ? "متاح عبر تيليجرام" : "متاح عبر واتساب") : "غير متاح")
+  ];
+  return telegram("sendMessage", {
+    chat_id: chatId,
+    text: lines.join("\\n"),
+    ...(contactButton ? { reply_markup: { inline_keyboard: [[contactButton]] } } : {}),
+    disable_web_page_preview: true
+  }, env);
+}
+
 async function handleUpdate(update, env) {
   if (update.message) {
     const m = update.message;
     const t = (m.text || "").trim();
     const u = m.from;
     if (!u || u.is_bot || m.chat?.type !== "private") return;
+
+    if (isAdmin(u.id, env) && (m.forward_origin || m.forward_from || m.forward_sender_name)) {
+      return reportForwardedMessage(m.chat.id, m, env);
+    }
 
     if (isAdmin(u.id, env) && t.startsWith("/admin")) {
       const p = t.split(/\s+/);
