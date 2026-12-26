@@ -15,7 +15,7 @@ export function buildContactUrl({ username, phone, userId } = {}) {
 export function getContactButton(contactUrl) {
   if (typeof contactUrl !== "string") return null;
   if (/^https:\/\/t\.me\/[A-Za-z0-9_]{5,32}\/?$/.test(contactUrl)) {
-    return { text: "تواصل مع صاحب الطلب", url: contactUrl };
+    return { text: "محادثة مباشرة", url: contactUrl };
   }
   if (/^https:\/\/wa\.me\/\d{10,15}$/.test(contactUrl)) {
     return { text: "محادثة مباشرة عبر واتساب", url: contactUrl };
