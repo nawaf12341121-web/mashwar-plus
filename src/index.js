@@ -426,69 +426,65 @@ function isAdmin(id, env) {
   return Boolean(env.ADMIN_TELEGRAM_USER_ID) && String(id || "") === String(env.ADMIN_TELEGRAM_USER_ID);
 }
 
-async function handleMadarForward(chatId, message, env) {
-  const origin = message.forward_origin || null;
-  const sender = origin?.type === "user" ? origin.sender_user : message.forward_from;
-  const senderId = sender?.id ? String(sender.id) : "";
-  const forwardedDate = Number(origin?.date || message.forward_date || 0);
-  const messageText = String(message.text || message.caption || "").trim();
-
-  if (!/^\d{5,15}$/.test(senderId) || !Number.isSafeInteger(forwardedDate) || forwardedDate <= 0 || !messageText) {
+async function publishForwardedTrip(chatId, tripId, forwardedMessage, env) {
+  const isForward = Boolean(
+    forwardedMessage?.forward_origin ||
+    forwardedMessage?.forward_from ||
+    forwardedMessage?.forward_sender_name
+  );
+  if (!isForward) {
     return telegram("sendMessage", {
       chat_id: chatId,
-      text: "وصل التحويل، لكن تيليجرام لم يرسل بيانات كافية لمطابقة المشوار. لم يتم إسقاطه على الكباتن."
+      text: "أمر التوزيع لازم يكون ردّاً على الرسالة الأصلية المحوّلة من مدار."
     }, env);
   }
 
-  const center = new Date(forwardedDate * 1000);
-  const from = new Date(center.getTime() - 120_000).toISOString();
-  const to = new Date(center.getTime() + 120_000).toISOString();
-  const matches = await db(
-    "incoming_messages?sender_telegram_user_id=eq." + encodeURIComponent(senderId) +
-    "&message_text=eq." + encodeURIComponent(messageText) +
-    "&message_date=gte." + encodeURIComponent(from) +
-    "&message_date=lte." + encodeURIComponent(to) +
-    "&select=id,message_date&order=message_date.desc&limit=10",
+  const trips = await db(
+    "trips?id=eq." + encodeURIComponent(tripId) +
+    "&status=eq.active&select=id,from_city,to_city,trip_type,contact_url,incoming_message_id&limit=1",
     env
   );
-
-  if (!matches.length) {
-    return telegram("sendMessage", {
-      chat_id: chatId,
-      text: "وصل التحويل، لكن ما لقيت المشوار المقبول المطابق في قاعدة البيانات. لم يتم التوزيع."
-    }, env);
-  }
-
-  matches.sort((a, b) =>
-    Math.abs(Date.parse(a.message_date || 0) - center.getTime()) -
-    Math.abs(Date.parse(b.message_date || 0) - center.getTime())
-  );
-
-  let trip = null;
-  for (const incoming of matches) {
-    const found = await db(
-      "trips?incoming_message_id=eq." + encodeURIComponent(incoming.id) +
-      "&status=eq.active&select=id,from_city,to_city,trip_type,contact_url&limit=1",
-      env
-    );
-    if (found[0]) { trip = found[0]; break; }
-  }
-
+  const trip = trips[0];
   if (!trip) {
     return telegram("sendMessage", {
       chat_id: chatId,
-      text: "تم استلام التحويل، لكن لم يتم العثور على مشوار نشط مطابق. لم يتم التوزيع."
+      text: "ما لقيت مشواراً نشطاً بهذا المعرّف. لم يتم التوزيع."
+    }, env);
+  }
+
+  const incomingRows = await db(
+    "incoming_messages?id=eq." + encodeURIComponent(trip.incoming_message_id) +
+    "&select=sender_telegram_user_id,message_text&limit=1",
+    env
+  );
+  const incoming = incomingRows[0];
+  const forwardedText = String(forwardedMessage.text || forwardedMessage.caption || "").trim();
+  if (!incoming || forwardedText !== String(incoming.message_text || "").trim()) {
+    return telegram("sendMessage", {
+      chat_id: chatId,
+      text: "الرسالة المحوّلة لا تطابق نص المشوار المحفوظ. لم يتم التوزيع."
+    }, env);
+  }
+
+  const origin = forwardedMessage.forward_origin || null;
+  const forwardedSenderId = origin?.type === "user"
+    ? String(origin.sender_user?.id || "")
+    : String(forwardedMessage.forward_from?.id || "");
+  if (forwardedSenderId && forwardedSenderId !== String(incoming.sender_telegram_user_id)) {
+    return telegram("sendMessage", {
+      chat_id: chatId,
+      text: "هوية صاحب الرسالة المحوّلة لا تطابق سجل المشوار. لم يتم التوزيع."
     }, env);
   }
 
   const deliveryEnabled = env.DELIVERY_ENABLED === "true" && env.DELIVERY_APPROVED === "true";
-  if (deliveryEnabled) await deliverTrip(trip, messageText, env);
+  if (deliveryEnabled) await deliverTrip(trip, forwardedText, env);
 
   return telegram("sendMessage", {
     chat_id: chatId,
     text: deliveryEnabled
-      ? "تم استلام التحويل ومطابقة المشوار. أُرسل للتوزيع مرة واحدة حسب المناطق والاشتراكات."
-      : "تم استلام التحويل وحفظ المشوار. التوزيع متوقف حالياً حسب إعدادات البوت."
+      ? "تم التحقق من التحويل وربطه بالمشوار. بدأ التوزيع مرة واحدة حسب المناطق والاشتراكات."
+      : "تم التحقق من التحويل وحفظ المشوار. التوزيع متوقف حالياً حسب إعدادات البوت."
   }, env);
 }
 
@@ -532,7 +528,20 @@ async function handleUpdate(update, env) {
     if (!u || u.is_bot || m.chat?.type !== "private") return;
 
     if (isAdmin(u.id, env) && (m.forward_origin || m.forward_from || m.forward_sender_name)) {
-      return handleMadarForward(m.chat.id, m, env);
+      // The next /publish reply carries the exact stored trip ID.
+      // Ignore this standalone forward so manual tests cannot trigger distribution.
+      return;
+    }
+
+    if (isAdmin(u.id, env) && t.startsWith("/publish")) {
+      const match = t.match(/^\/publish(?:@\\w+)?\\s+([0-9a-f-]{36})$/i);
+      if (!match || !m.reply_to_message) {
+        return telegram("sendMessage", {
+          chat_id: m.chat.id,
+          text: "تعذر ربط التحويل بالمشوار. أرسل مدار الرسالة الأصلية ثم يربطها تلقائياً."
+        }, env);
+      }
+      return publishForwardedTrip(m.chat.id, match[1], m.reply_to_message, env);
     }
 
     if (isAdmin(u.id, env) && t.startsWith("/admin")) {
