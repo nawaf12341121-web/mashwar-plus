@@ -26,7 +26,7 @@ test("rejects invalid user IDs", () => {
 
 test("keeps username and WhatsApp buttons", () => {
   assert.equal(getContactButton("https://t.me/captain_user").text, "محادثة مباشرة");
-  assert.equal(getContactButton("https://wa.me/966512345678").text, "تواصل عبر واتساب");
+  assert.equal(getContactButton("https://wa.me/966512345678").text, "محادثة مباشرة عبر واتساب");
 });
 
 test("removes the unwanted note but preserves the request", () => {
