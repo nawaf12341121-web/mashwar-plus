@@ -326,7 +326,7 @@ async function forwardAcceptedCandidate(candidate) {
   if (!/^[A-Za-z0-9_]{5,32}$/.test(configuredBot)) {
     throw new Error("MASHWAR_BOT_USERNAME is invalid");
   }
-  const bot = await client.getEntity(configuredBot);
+  const bot = await client.getEntity("@" + configuredBot);
   const source = await client.getEntity(String(candidate.telegram_chat_id));
   const forwarded = await client.forwardMessages(bot, {
     messages: Number(candidate.telegram_message_id),
