@@ -322,9 +322,9 @@ async function reviewAndStoreTrip(candidate, env) {
   const trips = await db(`trips?incoming_message_id=eq.${incomingId}&select=id,from_city,to_city,trip_type,contact_url&limit=1`, env);
   if (!trips[0]) throw new Error("Trip row was not created");
   const deliveryEnabled = env.DELIVERY_ENABLED === "true" && env.DELIVERY_APPROVED === "true";
-  stage = "captain_delivery";
-  if (deliveryEnabled) await deliverTrip(trips[0], candidate.message_text, env);
-  return { accepted: true, trip_id: trips[0].id, delivery_enabled: deliveryEnabled };
+  // Captain delivery is triggered only after Madar forwards the original Telegram
+  // message back to this bot. This keeps the forwarded source and delivery in one flow.
+  return { accepted: true, trip_id: trips[0].id, delivery_enabled: deliveryEnabled, awaiting_forward: true };
   } catch (error) {
     const detail = String(error?.message || error).slice(0, 240);
     console.error("trip_review_stage_failed", JSON.stringify({ stage, error: detail }));
@@ -426,6 +426,72 @@ function isAdmin(id, env) {
   return Boolean(env.ADMIN_TELEGRAM_USER_ID) && String(id || "") === String(env.ADMIN_TELEGRAM_USER_ID);
 }
 
+async function handleMadarForward(chatId, message, env) {
+  const origin = message.forward_origin || null;
+  const sender = origin?.type === "user" ? origin.sender_user : message.forward_from;
+  const senderId = sender?.id ? String(sender.id) : "";
+  const forwardedDate = Number(origin?.date || message.forward_date || 0);
+  const messageText = String(message.text || message.caption || "").trim();
+
+  if (!/^\\d{5,15}$/.test(senderId) || !Number.isSafeInteger(forwardedDate) || forwardedDate <= 0 || !messageText) {
+    return telegram("sendMessage", {
+      chat_id: chatId,
+      text: "وصل التحويل، لكن تيليجرام لم يرسل بيانات كافية لمطابقة المشوار. لم يتم إسقاطه على الكباتن."
+    }, env);
+  }
+
+  const center = new Date(forwardedDate * 1000);
+  const from = new Date(center.getTime() - 120_000).toISOString();
+  const to = new Date(center.getTime() + 120_000).toISOString();
+  const matches = await db(
+    "incoming_messages?sender_telegram_user_id=eq." + encodeURIComponent(senderId) +
+    "&message_text=eq." + encodeURIComponent(messageText) +
+    "&message_date=gte." + encodeURIComponent(from) +
+    "&message_date=lte." + encodeURIComponent(to) +
+    "&select=id,message_date&order=message_date.desc&limit=10",
+    env
+  );
+
+  if (!matches.length) {
+    return telegram("sendMessage", {
+      chat_id: chatId,
+      text: "وصل التحويل، لكن ما لقيت المشوار المقبول المطابق في قاعدة البيانات. لم يتم التوزيع."
+    }, env);
+  }
+
+  matches.sort((a, b) =>
+    Math.abs(Date.parse(a.message_date || 0) - center.getTime()) -
+    Math.abs(Date.parse(b.message_date || 0) - center.getTime())
+  );
+
+  let trip = null;
+  for (const incoming of matches) {
+    const found = await db(
+      "trips?incoming_message_id=eq." + encodeURIComponent(incoming.id) +
+      "&status=eq.active&select=id,from_city,to_city,trip_type,contact_url&limit=1",
+      env
+    );
+    if (found[0]) { trip = found[0]; break; }
+  }
+
+  if (!trip) {
+    return telegram("sendMessage", {
+      chat_id: chatId,
+      text: "تم استلام التحويل، لكن لم يتم العثور على مشوار نشط مطابق. لم يتم التوزيع."
+    }, env);
+  }
+
+  const deliveryEnabled = env.DELIVERY_ENABLED === "true" && env.DELIVERY_APPROVED === "true";
+  if (deliveryEnabled) await deliverTrip(trip, messageText, env);
+
+  return telegram("sendMessage", {
+    chat_id: chatId,
+    text: deliveryEnabled
+      ? "تم استلام التحويل ومطابقة المشوار. أُرسل للتوزيع مرة واحدة حسب المناطق والاشتراكات."
+      : "تم استلام التحويل وحفظ المشوار. التوزيع متوقف حالياً حسب إعدادات البوت."
+  }, env);
+}
+
 async function reportForwardedMessage(chatId, message, env) {
   const result = inspectForwardedMessage(message);
   const originLabels = {
@@ -466,7 +532,7 @@ async function handleUpdate(update, env) {
     if (!u || u.is_bot || m.chat?.type !== "private") return;
 
     if (isAdmin(u.id, env) && (m.forward_origin || m.forward_from || m.forward_sender_name)) {
-      return reportForwardedMessage(m.chat.id, m, env);
+      return handleMadarForward(m.chat.id, m, env);
     }
 
     if (isAdmin(u.id, env) && t.startsWith("/admin")) {
