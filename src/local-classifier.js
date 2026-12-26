@@ -83,7 +83,8 @@ export function classifyCandidateLocal(messageText, sourceCity = null, knownArea
   if (nonTrip.test(value) || platformAd.test(value)) return rejectResult(false);
   if (driverOffer.test(value)) return rejectResult(true);
 
-  const route = routeFromText(value);
+  const reverseRoute = value.match(/(?:^|\s)من\s+(?:يوصل(?:ني|نا)?|يود(?:يني|ينا)?|ياخذني)\s+(.{1,80}?)\s+من\s+(حي\s+.{2,100}?)(?=$|\s)/);
+  const route = reverseRoute ? null : routeFromText(value);
   const customerIntent = /(احتاج|اختاج|ابي|ابغى|ابغا|محتاج|محتاجه|بغيت|مطلوب|طلب مشوار|ادور|ابحث عن|مين يقدر|من يقدر|مين عنده|هل يوجد|فيه احد|ابي احد|ابغى احد|احتاج احد|يوصلني|يوصلنا|توديني|تودينا|ممكن توصيل|ممكن احد|نموذج طلب توصيل|طلب توصيل شهري|التزام شهري|ابحث عن توصيل|احتاج توصيل)/;
   const askingForDriver = /(منكم\s+يعرف|الي\s+منكم\s+يعرف|اللي\s+منكم\s+يعرف|الي\s+يعرف|اللي\s+يعرف|من\s+يعرف|احد\s+يعرف|تعرفون\s+(?:سواق|سائق)|يعرف\s+(?:سواق|سائق))/;
   const directRouteRequest = Boolean(route) && /^مشوار\s+من\s/.test(value);
@@ -94,7 +95,9 @@ export function classifyCandidateLocal(messageText, sourceCity = null, knownArea
     (!transport.test(value) && !hasFormFields)
   ) return rejectResult(false);
 
-  let from = null, to = null, fromCity = null, toCity = null;
+  let from = reverseRoute ? reverseRoute[2].trim() : null;
+  let to = reverseRoute ? reverseRoute[1].trim() : null;
+  let fromCity = null, toCity = null;
   let fromSource = "unknown", toSource = "unknown";
 
   if (hasFormFields) {
@@ -134,17 +137,10 @@ export function classifyCandidateLocal(messageText, sourceCity = null, knownArea
   }
 
   if (!from) {
-    const reverseRoute = value.match(/(?:^|\s)من\s+(?:يوصل(?:ني|نا)?|يود(?:يني|ينا)?|ياخذني)\s+(.{1,80}?)\s+من\s+(حي\s+.{2,100}?)(?=$|\s)/);
-    if (reverseRoute) {
-      to = to || reverseRoute[1].trim();
-      from = reverseRoute[2].trim();
-    }
-  }
-  if (!from) {
     const originMatch = value.match(/(?:^|\s)من\s+(.{2,120}?)(?=\s+(?:الي|الى|لل|ل)\s|[،,]|$)/);
     if (originMatch) {
       const candidateOrigin = originMatch[1].trim();
-      if (!/^(?:يوصل|يوصلني|يوصلنا|يوديني|يودينا|يعرف|احد|سائق|سائقه|سواق|سايق|توصيل)\b/.test(candidateOrigin)) {
+      if (!/^(?:يوصل|يوصلني|يوصلنا|يوديني|يودينا|يعرف|احد|سائق|سائقه|سواق|سايق|توصيل)(?:\s|$)/.test(candidateOrigin)) {
         from = candidateOrigin;
       }
     }
