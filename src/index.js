@@ -534,7 +534,7 @@ async function handleUpdate(update, env) {
     }
 
     if (isAdmin(u.id, env) && t.startsWith("/publish")) {
-      const match = t.match(/^\/publish(?:@\\w+)?\\s+([0-9a-f-]{36})$/i);
+      const match = t.match(/^\/publish(?:@\w+)?\s+([0-9a-f-]{36})$/i);
       if (!match || !m.reply_to_message) {
         return telegram("sendMessage", {
           chat_id: m.chat.id,
