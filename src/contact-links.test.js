@@ -6,27 +6,24 @@ test("prefers a public Telegram username", () => {
   assert.equal(buildContactUrl({ username: "captain_user", phone: "966512345678", userId: "123456789" }), "https://t.me/captain_user");
 });
 
-test("prefers Telegram user ID over WhatsApp when username is unavailable", () => {
-  assert.equal(buildContactUrl({ phone: "966512345678", userId: "123456789" }), "tg://user?id=123456789");
+test("uses WhatsApp when username is unavailable, even if a numeric Telegram ID exists", () => {
+  assert.equal(buildContactUrl({ phone: "966512345678", userId: "123456789" }), "https://wa.me/966512345678");
 });
 
 test("uses WhatsApp only when Telegram username and user ID are unavailable", () => {
   assert.equal(buildContactUrl({ phone: "966512345678" }), "https://wa.me/966512345678");
 });
 
-test("falls back to Telegram user ID when phone is absent", () => {
-  assert.equal(buildContactUrl({ userId: "123456789" }), "tg://user?id=123456789");
+test("does not invent a contact button URL from a numeric Telegram ID alone", () => {
+  assert.equal(buildContactUrl({ userId: "123456789" }), null);
 });
 
 test("rejects invalid user IDs", () => {
   assert.equal(buildContactUrl({ userId: "12x45" }), null);
 });
 
-test("creates a Telegram button for a user-ID link", () => {
-  assert.deepEqual(getContactButton("tg://user?id=123456789"), {
-    text: "تواصل مع صاحب الطلب",
-    url: "tg://user?id=123456789"
-  });
+test("rejects Telegram numeric-ID deep links as Bot API inline buttons", () => {
+  assert.equal(getContactButton("tg://user?id=123456789"), null);
 });
 
 test("keeps username and WhatsApp buttons", () => {
