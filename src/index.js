@@ -389,12 +389,24 @@ async function deliverTrip(trip, messageText, env) {
         text: outgoingMessageText,
         disable_web_page_preview: true
       };
-      // Attach only a verified HTTP(S) contact URL. A raw Telegram user ID
-      // can trigger BUTTON_USER_INVALID and block delivery of the entire trip.
+      // Prefer direct chat links; if only a Telegram ID exists, the button opens
+      // the sender's profile. If Telegram rejects that deep link due to privacy,
+      // retry the trip without a button so delivery itself is never lost.
       if (contactButton) {
         payload.reply_markup = { inline_keyboard: [[contactButton]] };
       }
-      const sent = await telegram("sendMessage", payload, env);
+      let sent;
+      try {
+        sent = await telegram("sendMessage", payload, env);
+      } catch (sendError) {
+        const detail = String(sendError?.message || "");
+        if (contactButton?.url?.startsWith("tg://user?id=") && /BUTTON_USER_INVALID/i.test(detail)) {
+          delete payload.reply_markup;
+          sent = await telegram("sendMessage", payload, env);
+        } else {
+          throw sendError;
+        }
+      }
       await db(`delivery_logs?id=eq.${logId}`, env, {
         method: "PATCH",
         body: JSON.stringify({ status: "sent", telegram_message_id: sent.message_id, error_message: null })
@@ -432,7 +444,11 @@ async function reportForwardedMessage(chatId, message, env) {
     "الاسم الظاهر: " + (result.senderName || "غير متاح"),
     "معرّف مستخدم في بيانات تيليجرام: " + (result.hasSenderUserId ? "نعم" : "لا"),
     "اسم المستخدم: " + (result.username ? "@" + result.username : "غير متاح"),
-    "التواصل المباشر: " + (contactButton ? (result.contactUrl.startsWith("https://t.me/") ? "متاح عبر تيليجرام" : "متاح عبر واتساب") : "غير متاح")
+    "التواصل: " + (contactButton
+      ? (result.contactUrl.startsWith("https://t.me/") ? "محادثة مباشرة عبر تيليجرام"
+        : result.contactUrl.startsWith("https://wa.me/") ? "محادثة مباشرة عبر واتساب"
+        : "فتح صفحة حساب صاحب المشوار")
+      : "غير متاح")
   ];
   return telegram("sendMessage", {
     chat_id: chatId,
