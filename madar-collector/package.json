@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Read-only Telegram group collector for Mashwar Plus",
+  "description": "Telegram group collector and approved-trip forwarder for Mashwar Plus",
   "engines": {
     "node": ">=20"
   },
