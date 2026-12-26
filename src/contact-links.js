@@ -34,10 +34,10 @@ export function inspectForwardedMessage(message = {}) {
   const origin = message.forward_origin || null;
   const legacyUser = message.forward_from || null;
   const text = String(message.text || message.caption || "");
-  const phoneMatch = text.match(/(?:^|[^\\d])((?:00966|\\+?966|0)?[\\s().-]*5(?:[\\s().-]*\\d){8})(?!\\d)/);
+  const phoneMatch = text.match(/(?:^|[^\d])((?:00966|\\+?966|0)?[\\s().-]*5(?:[\\s().-]*\d){8})(?!\d)/);
   let phone = null;
   if (phoneMatch) {
-    let digits = phoneMatch[1].replace(/\\D/g, "");
+    let digits = phoneMatch[1].replace(/\D/g, "");
     if (digits.startsWith("00966")) digits = digits.slice(2);
     if (digits.startsWith("966") && digits.length === 12 && digits.startsWith("9665")) phone = digits;
     else if (digits.startsWith("05") && digits.length === 10) phone = "966" + digits.slice(1);
