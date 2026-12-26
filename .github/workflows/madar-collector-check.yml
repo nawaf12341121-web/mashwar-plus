@@ -1,0 +1,35 @@
+name: Madar collector checks
+
+on:
+  push:
+    branches:
+      - feat/madar-collector
+    paths:
+      - "madar-collector/**"
+      - ".github/workflows/madar-collector-check.yml"
+  pull_request:
+    branches:
+      - feat/madar-collector
+    paths:
+      - "madar-collector/**"
+      - ".github/workflows/madar-collector-check.yml"
+
+jobs:
+  syntax-and-teleproto:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: madar-collector
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        run: npm install
+      - name: Check collector JavaScript syntax
+        run: node --check src/index.js
+      - name: Verify Teleproto forwarding API
+        run: node --input-type=module -e "import { TelegramClient } from 'teleproto'; if (typeof TelegramClient.prototype.forwardMessages !== 'function') throw new Error('forwardMessages API is unavailable'); console.log('Teleproto forwardMessages API is available');"
