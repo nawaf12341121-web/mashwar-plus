@@ -321,7 +321,10 @@ async function processPendingQueue() {
   }
 }
 
-async function forwardAcceptedCandidate(candidate) {
+async function forwardAcceptedCandidate(candidate, tripId) {
+  if (!/^[0-9a-f-]{36}$/i.test(String(tripId || ""))) {
+    throw new Error("Worker did not return a valid trip ID for forwarding");
+  }
   const configuredBot = String(process.env.MASHWAR_BOT_USERNAME || "MashwarPlusBot").trim().replace(/^@/, "");
   if (!/^[A-Za-z0-9_]{5,32}$/.test(configuredBot)) {
     throw new Error("MASHWAR_BOT_USERNAME is invalid");
@@ -332,13 +335,26 @@ async function forwardAcceptedCandidate(candidate) {
     messages: Number(candidate.telegram_message_id),
     fromPeer: source
   });
-  if (!Array.isArray(forwarded) || !forwarded[0]?.id) {
+  const originalForward = Array.isArray(forwarded) ? forwarded[0] : null;
+  if (!originalForward?.id) {
     throw new Error("Telegram did not confirm the original message forward");
   }
-  log("original_message_forwarded_to_bot", {
+
+  // A reply carrying the stored trip UUID gives the bot an exact correlation key.
+  // The original forwarded post remains untouched and visible in the bot chat.
+  const marker = await client.sendMessage(bot, {
+    message: "/publish " + tripId,
+    replyTo: originalForward
+  });
+  if (!marker?.id) {
+    throw new Error("Telegram did not confirm the trip correlation reply");
+  }
+  log("original_message_forwarded_and_linked_to_bot", {
     chat_id: candidate.telegram_chat_id,
     message_id: candidate.telegram_message_id,
-    forwarded_message_id: Number(forwarded[0].id)
+    forwarded_message_id: Number(originalForward.id),
+    marker_message_id: Number(marker.id),
+    trip_id: tripId
   });
 }
 
@@ -381,7 +397,7 @@ async function processQueueRow(candidate) {
     if (response.ok && result.accepted === true) {
       // The Worker has stored and approved the trip. Forward the original Telegram
       // message to the main bot; the bot performs the one-time captain delivery.
-      await forwardAcceptedCandidate(candidate);
+      await forwardAcceptedCandidate(candidate, result.trip_id);
       await supabase(`ingest_queue?id=eq.${encodeURIComponent(candidate.id)}`, {
         method: "PATCH",
         headers: { Prefer: "return=minimal" },
