@@ -1,12 +1,14 @@
-export function buildContactUrl({ username, phone } = {}) {
+export function buildContactUrl({ username, phone, userId } = {}) {
   const cleanUsername = String(username || "").trim();
   if (/^[A-Za-z0-9_]{5,32}$/.test(cleanUsername)) return "https://t.me/" + cleanUsername;
 
   const cleanPhone = String(phone || "").replace(/\D/g, "");
   if (/^\d{10,15}$/.test(cleanPhone)) return "https://wa.me/" + cleanPhone;
 
-  // A raw Telegram numeric ID is not a dependable Bot API inline-button URL.
-  // Do not generate tg://user links that can make sendMessage fail with BUTTON_USER_INVALID.
+  // Fallback: open the sender's Telegram profile by ID when Telegram privacy allows it.
+  const cleanUserId = String(userId || "").trim();
+  if (/^\d{5,15}$/.test(cleanUserId)) return "tg://user?id=" + cleanUserId;
+
   return null;
 }
 
@@ -16,7 +18,10 @@ export function getContactButton(contactUrl) {
     return { text: "تواصل مع صاحب الطلب", url: contactUrl };
   }
   if (/^https:\/\/wa\.me\/\d{10,15}$/.test(contactUrl)) {
-    return { text: "تواصل عبر واتساب", url: contactUrl };
+    return { text: "محادثة مباشرة عبر واتساب", url: contactUrl };
+  }
+  if (/^tg:\/\/user\?id=\d{5,15}$/.test(contactUrl)) {
+    return { text: "عرض حساب صاحب المشوار", url: contactUrl };
   }
   return null;
 }
@@ -57,7 +62,7 @@ export function inspectForwardedMessage(message = {}) {
           ? (origin.chat?.title || null)
           : (message.forward_sender_name || null);
   const originType = origin?.type || (legacyUser ? "user" : message.forward_sender_name ? "hidden_user" : "unknown");
-  const contactUrl = buildContactUrl({ username, phone });
+  const contactUrl = buildContactUrl({ username, phone, userId: sender?.id });
 
   return {
     originType,
