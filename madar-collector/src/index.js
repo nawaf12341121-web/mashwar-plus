@@ -321,6 +321,27 @@ async function processPendingQueue() {
   }
 }
 
+async function forwardAcceptedCandidate(candidate) {
+  const configuredBot = String(process.env.MASHWAR_BOT_USERNAME || "MashwarPlusBot").trim().replace(/^@/, "");
+  if (!/^[A-Za-z0-9_]{5,32}$/.test(configuredBot)) {
+    throw new Error("MASHWAR_BOT_USERNAME is invalid");
+  }
+  const bot = await client.getEntity(configuredBot);
+  const source = await client.getEntity(String(candidate.telegram_chat_id));
+  const forwarded = await client.forwardMessages(bot, {
+    messages: Number(candidate.telegram_message_id),
+    fromPeer: source
+  });
+  if (!Array.isArray(forwarded) || !forwarded[0]?.id) {
+    throw new Error("Telegram did not confirm the original message forward");
+  }
+  log("original_message_forwarded_to_bot", {
+    chat_id: candidate.telegram_chat_id,
+    message_id: candidate.telegram_message_id,
+    forwarded_message_id: Number(forwarded[0].id)
+  });
+}
+
 async function processQueueRow(candidate) {
   const messageTimestamp = Date.parse(candidate.message_date || "");
   const maxAgeMs = 2 * 60 * 60 * 1000; // Do not deliver group requests more than 2 hours after they were posted.
@@ -358,6 +379,9 @@ async function processQueueRow(candidate) {
     try { result = body ? JSON.parse(body) : {}; } catch {}
 
     if (response.ok && result.accepted === true) {
+      // The Worker has stored and approved the trip. Forward the original Telegram
+      // message to the main bot; the bot performs the one-time captain delivery.
+      await forwardAcceptedCandidate(candidate);
       await supabase(`ingest_queue?id=eq.${encodeURIComponent(candidate.id)}`, {
         method: "PATCH",
         headers: { Prefer: "return=minimal" },
@@ -369,11 +393,10 @@ async function processQueueRow(candidate) {
           last_error: null
         })
       });
-      log("candidate_accepted", {
+      log("candidate_accepted_and_forwarded", {
         chat_id: candidate.telegram_chat_id,
         message_id: candidate.telegram_message_id,
-        trip_id: result.trip_id || null,
-        delivery_enabled: result.delivery_enabled === true
+        trip_id: result.trip_id || null
       });
       return;
     }
