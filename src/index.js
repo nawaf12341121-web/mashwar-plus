@@ -433,7 +433,7 @@ async function handleMadarForward(chatId, message, env) {
   const forwardedDate = Number(origin?.date || message.forward_date || 0);
   const messageText = String(message.text || message.caption || "").trim();
 
-  if (!/^\\d{5,15}$/.test(senderId) || !Number.isSafeInteger(forwardedDate) || forwardedDate <= 0 || !messageText) {
+  if (!/^\d{5,15}$/.test(senderId) || !Number.isSafeInteger(forwardedDate) || forwardedDate <= 0 || !messageText) {
     return telegram("sendMessage", {
       chat_id: chatId,
       text: "وصل التحويل، لكن تيليجرام لم يرسل بيانات كافية لمطابقة المشوار. لم يتم إسقاطه على الكباتن."
