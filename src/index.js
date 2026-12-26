@@ -387,14 +387,13 @@ async function deliverTrip(trip, messageText, env) {
       const payload = {
         chat_id: captain.telegram_user_id,
         text: outgoingMessageText,
-        disable_web_page_preview: true,
-        reply_markup: {
-          inline_keyboard: [[{
-            text: contactButton?.text || "تواصل مع صاحب الطلب",
-            url: contactButton?.url || "tg://user?id=" + trip.contact_user_id
-          }]]
-        }
+        disable_web_page_preview: true
       };
+      // Attach only a verified HTTP(S) contact URL. A raw Telegram user ID
+      // can trigger BUTTON_USER_INVALID and block delivery of the entire trip.
+      if (contactButton) {
+        payload.reply_markup = { inline_keyboard: [[contactButton]] };
+      }
       const sent = await telegram("sendMessage", payload, env);
       await db(`delivery_logs?id=eq.${logId}`, env, {
         method: "PATCH",
