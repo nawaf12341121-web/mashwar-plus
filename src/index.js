@@ -541,7 +541,11 @@ async function handleUpdate(update, env) {
           text: "تعذر ربط التحويل بالمشوار. أرسل مدار الرسالة الأصلية ثم يربطها تلقائياً."
         }, env);
       }
-      return publishForwardedTrip(m.chat.id, match[1], m.reply_to_message, env);
+      const result = await publishForwardedTrip(m.chat.id, match[1], m.reply_to_message, env);
+      try {
+        await telegram("deleteMessage", { chat_id: m.chat.id, message_id: m.message_id }, env);
+      } catch {}
+      return result;
     }
 
     if (isAdmin(u.id, env) && t.startsWith("/admin")) {
