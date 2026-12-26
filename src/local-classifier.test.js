@@ -261,3 +261,54 @@ test("AI semantic review drops an invented destination area", async () => {
   assert.equal(result.to_area, null);
   assert.equal(result.to_city, "الدمام");
 });
+
+test("rejects Naqel competitor bot promotion", () => {
+  const result = classifyCandidateLocal(
+    "🤖 بوت ناقل تجربة فريدة للوصول للعميل بسهولة يجمع لك اكثر من ثلاثه الف مشوار يوميا"
+  );
+  assert.equal(result.is_clear_customer_request, false);
+  assert.equal(result.is_driver_or_service_ad, false);
+});
+
+test("rejects driver school-transport availability offers", () => {
+  const result = classifyCandidateLocal(
+    "متاح توصيل مدارس من الشاطئ والمزروعية لحي الواحة والريان والجامعين والروضة وهجر"
+  );
+  assert.equal(result.is_clear_customer_request, false);
+  assert.equal(result.is_driver_or_service_ad, true);
+});
+
+test("rejects passenger and airport transport advertisements", () => {
+  const result = classifyCandidateLocal(
+    "توصيل مشوار ركاب اغراض وغيرها من الخبر الدمام إلى الجبيل والعكس توصيل الى المطار وخارج المطار يتواصل معي"
+  );
+  assert.equal(result.is_clear_customer_request, false);
+  assert.equal(result.is_driver_or_service_ad, true);
+});
+
+test("rejects driver posts inviting people to send trips", () => {
+  const result = classifyCandidateLocal(
+    "مسافر ان شاء الله من الرياض إلى الدمام اللي يبي توصيل يتواصل معي"
+  );
+  assert.equal(result.is_clear_customer_request, false);
+  assert.equal(result.is_driver_or_service_ad, true);
+});
+
+test("rejects branded transport-service advertisements", () => {
+  const result = classifyCandidateLocal(
+    "دربك مضمون مع درب توصيل مشاوير داخل الاحساء ومن الاحساء للدمام والعكس بدون التزام شهري سيارة نظيفة واتساب"
+  );
+  assert.equal(result.is_clear_customer_request, false);
+  assert.equal(result.is_driver_or_service_ad, true);
+});
+
+test("recognizes a customer asking for airport pickup with origin stated later", () => {
+  const result = classifyCandidateLocal("من يوصل للمطار من حي طيبه");
+  assert.equal(result.is_clear_customer_request, true);
+  assert.equal(result.from_area, "حي طيبه");
+});
+
+test("does not mistake the phrase who can take me for an origin location", () => {
+  const result = classifyCandidateLocal("من يوصلني الهاف مون");
+  assert.equal(result.is_clear_customer_request, false);
+});
