@@ -257,6 +257,19 @@ async function reviewAndStoreTrip(candidate, env, ctx) {
       CITIES.includes(review.from_city)
     ) review.to_city = review.from_city;
   }
+  const confidence = Number(review.confidence);
+
+  if (
+    review.is_clear_customer_request !== true ||
+    review.is_driver_or_service_ad !== false ||
+    !Number.isFinite(confidence) ||
+    confidence < 0.75 ||
+    !review.from_area ||
+    (review.from_city !== null && !CITIES.includes(review.from_city))
+  ) {
+    return { accepted: false, reason: "not_a_clear_confirmed_trip" };
+  }
+
   // Shadow-only AI review: it runs after the existing local filter and cannot
   // change acceptance, storage, or delivery. Its result is logged without message text.
   if (env.AI && typeof env.AI.run === "function" && ctx?.waitUntil) {
@@ -283,19 +296,6 @@ async function reviewAndStoreTrip(candidate, env, ctx) {
         console.warn("ai_shadow_review_failed", String(error?.message || error).slice(0, 160));
       }
     })());
-  }
-
-  const confidence = Number(review.confidence);
-
-  if (
-    review.is_clear_customer_request !== true ||
-    review.is_driver_or_service_ad !== false ||
-    !Number.isFinite(confidence) ||
-    confidence < 0.75 ||
-    !review.from_area ||
-    (review.from_city !== null && !CITIES.includes(review.from_city))
-  ) {
-    return { accepted: false, reason: "not_a_clear_confirmed_trip" };
   }
 
   stage = "incoming_message_write";
