@@ -219,11 +219,11 @@ small{color:#596579}
 </head>
 <body><main>
 <h2>اختبار AI — مشوار بلس</h2>
-<p>اختبار قراءة فقط لآخر 35 رسالة محفوظة. لن يتم نشر الرسائل أو تعديل قاعدة البيانات.</p>
+<p>اختبار قراءة فقط لآخر 48 رسالة محفوظة. لن يتم نشر الرسائل أو تعديل قاعدة البيانات.</p>
 <form id="run">
 <label for="secret">رمز الاختبار السري</label>
 <input id="secret" type="password" autocomplete="off" required>
-<button id="submit" type="submit">ابدأ اختبار 35 رسالة</button>
+<button id="submit" type="submit">ابدأ اختبار 48 رسالة</button>
 </form>
 <small id="status">لن يبدأ الاختبار إلا بعد إدخال الرمز.</small>
 <pre id="result">ستظهر النتائج هنا.</pre>
@@ -259,7 +259,7 @@ async function runAiDryRun(env) {
   if (!env.AI || typeof env.AI.run !== "function") throw new Error("Workers AI binding is unavailable");
 
   const [messages, knownAreas] = await Promise.all([
-    db("incoming_messages?select=id,source_id,message_text,created_at&message_text=neq.&order=created_at.desc&limit=35", env),
+    db("incoming_messages?select=id,source_id,message_text,created_at&message_text=neq.&order=created_at.desc&limit=48", env),
     db("areas?is_active=eq.true&select=name,city", env)
   ]);
   const sourceIds = [...new Set((messages || []).map(row => row.source_id).filter(Boolean))];
