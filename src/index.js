@@ -278,7 +278,7 @@ async function reviewAndStoreTrip(candidate, env, ctx) {
         telegram_chat_id: candidate.telegram_chat_id,
         telegram_message_id: candidate.telegram_message_id,
         message_text: candidate.message_text,
-        model_name: "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+        model_name: "@cf/zai-org/glm-4.7-flash"
       };
       try {
         const aiReview = await classifyCandidateWithAI(
