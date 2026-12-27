@@ -813,7 +813,9 @@ async function checkAiUsageAlerts(env) {
 
 async function adminAiHome(chatId, env) {
   const since = new Date(Date.now() - 30 * 86400000).toISOString();
-  const rows = await db("ai_review_logs?created_at=gte." + encodeURIComponent(since) +
+  const currentModel = encodeURIComponent("@cf/zai-org/glm-4.7-flash");
+  const rows = await db("ai_review_logs?model_name=eq." + currentModel +
+    "&created_at=gte." + encodeURIComponent(since) +
     "&select=ai_status,ai_classification,accepted_by_ai,prompt_tokens,completion_tokens,total_tokens,estimated_cost_usd&order=created_at.desc&limit=1000", env);
   const completed = rows.filter(r => r.ai_status === "completed");
   const requests = rows.length;
@@ -850,7 +852,9 @@ async function adminAiHome(chatId, env) {
 
 async function adminAiLogs(chatId, page, env) {
   page = Math.max(0, page);
-  const logs = await db("ai_review_logs?select=created_at,message_text,ai_status,ai_classification,accepted_by_ai,reason,confidence,total_tokens,estimated_cost_usd&order=created_at.desc&limit=5&offset=" + (page * 5), env);
+  const currentModel = encodeURIComponent("@cf/zai-org/glm-4.7-flash");
+  const logs = await db("ai_review_logs?model_name=eq." + currentModel +
+    "&select=created_at,message_text,ai_status,ai_classification,accepted_by_ai,reason,confidence,total_tokens,estimated_cost_usd&order=created_at.desc&limit=5&offset=" + (page * 5), env);
   const lines = logs.map((r, i) => {
     const label = r.ai_status === "failed" ? "خطأ" :
       r.ai_status !== "completed" ? "نتيجة غير صالحة" :
