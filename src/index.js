@@ -33,7 +33,14 @@ export default {
     }
 
     if (request.method === "POST" && url.pathname === "/internal/ai-dry-run") {
-      if (!env.AI_TEST_SECRET || request.headers.get("X-AI-Test-Secret") !== env.AI_TEST_SECRET) {
+      let suppliedSecret = "";
+      try {
+        const body = await request.json();
+        suppliedSecret = String(body?.secret || "");
+      } catch {
+        return new Response("Bad Request", { status: 400 });
+      }
+      if (!env.AI_TEST_SECRET || suppliedSecret !== env.AI_TEST_SECRET) {
         return new Response("Unauthorized", { status: 401 });
       }
       try {
@@ -241,7 +248,8 @@ form.addEventListener("submit",async event=>{
   try{
     const response=await fetch("/internal/ai-dry-run",{
       method:"POST",
-      headers:{"X-AI-Test-Secret":document.getElementById("secret").value}
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({secret:document.getElementById("secret").value})
     });
     const data=await response.json();
     output.textContent=JSON.stringify(data,null,2);
