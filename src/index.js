@@ -335,6 +335,7 @@ async function reviewAndStoreTrip(candidate, env, ctx) {
             estimated_cost_usd: estimatedCost
           }])
         });
+        await checkAiUsageAlerts(env);
         console.log("ai_shadow_review_result", JSON.stringify({
           status: aiReview ? "completed" : "invalid_output",
           classification, accepted_by_ai: acceptedByAI, confidence: aiReview?.confidence ?? null,
@@ -774,6 +775,37 @@ async function adminHome(chatId, env) {
       [{ text: "🤖 مراقبة الذكاء الاصطناعي", callback_data: "adm:ai" }]
     ] }
   }, env);
+}
+
+async function checkAiUsageAlerts(env) {
+  const budget = Number(env.AI_MONTHLY_BUDGET_USD);
+  if (!Number.isFinite(budget) || budget <= 0) return;
+  const now = new Date();
+  const periodMonth = now.toISOString().slice(0, 7) + "-01";
+  const monthStart = periodMonth + "T00:00:00.000Z";
+  const rows = await db("ai_review_logs?created_at=gte." + encodeURIComponent(monthStart) +
+    "&select=estimated_cost_usd&limit=1000", env);
+  if (!rows.some(r => r.estimated_cost_usd !== null && r.estimated_cost_usd !== undefined)) return;
+  const monthCost = rows.reduce((sum, r) => sum + (Number(r.estimated_cost_usd) || 0), 0);
+  for (const threshold of [70, 85, 95]) {
+    if (monthCost < budget * threshold / 100) continue;
+    const inserted = await db("ai_usage_alerts?on_conflict=period_month,threshold_percent", env, {
+      method: "POST",
+      prefer: "resolution=ignore-duplicates,return=representation",
+      body: JSON.stringify([{ period_month: periodMonth, threshold_percent: threshold }])
+    });
+    if (!inserted.length) continue;
+    try {
+      await telegram("sendMessage", {
+        chat_id: env.ADMIN_TELEGRAM_USER_ID,
+        text: "تنبيه استخدام الذكاء الاصطناعي ⚠️\\nوصل الاستهلاك التقديري إلى " + threshold +
+          "% من ميزانية المراقبة الشهرية.\\nالمصروف التقديري: $" + monthCost.toFixed(4) +
+          " من $" + budget.toFixed(2) + ".\\nهذا تقدير داخلي وليس رصيد المزود أو فاتورة نهائية."
+      }, env);
+    } catch (error) {
+      console.warn("ai_usage_alert_send_failed", String(error?.message || error).slice(0, 140));
+    }
+  }
 }
 
 async function adminAiHome(chatId, env) {
