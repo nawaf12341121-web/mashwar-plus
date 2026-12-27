@@ -23,6 +23,15 @@ export default {
       });
     }
 
+    if (request.method === "GET" && url.pathname === "/internal/ai-test") {
+      return new Response(aiTestPage(), {
+        headers: {
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "no-store"
+        }
+      });
+    }
+
     if (request.method === "POST" && url.pathname === "/internal/ai-dry-run") {
       if (!env.AI_TEST_SECRET || request.headers.get("X-AI-Test-Secret") !== env.AI_TEST_SECRET) {
         return new Response("Unauthorized", { status: 401 });
@@ -190,6 +199,60 @@ async function db(path, env, options = {}) {
   if (!response.ok) throw new Error("Supabase error " + response.status + ": " + (await response.text()).slice(0, 300));
   const text = await response.text();
   return text ? JSON.parse(text) : [];
+}
+
+function aiTestPage() {
+  return `<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>اختبار الذكاء الاصطناعي — مشوار بلس</title>
+<style>
+body{font-family:system-ui,-apple-system,sans-serif;margin:0;padding:20px;background:#f5f7fb;color:#172033}
+main{max-width:760px;margin:auto;background:#fff;padding:20px;border-radius:14px}
+input,button{font:inherit;padding:12px;border-radius:9px;width:100%;box-sizing:border-box;margin:8px 0}
+input{border:1px solid #ccd3df}button{border:0;background:#1769aa;color:#fff;font-weight:700}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#101827;color:#e5edf7;padding:14px;border-radius:10px;direction:ltr;text-align:left;font-size:12px}
+small{color:#596579}
+</style>
+</head>
+<body><main>
+<h2>اختبار AI — مشوار بلس</h2>
+<p>اختبار قراءة فقط لآخر 35 رسالة محفوظة. لن يتم نشر الرسائل أو تعديل قاعدة البيانات.</p>
+<form id="run">
+<label for="secret">رمز الاختبار السري</label>
+<input id="secret" type="password" autocomplete="off" required>
+<button id="submit" type="submit">ابدأ اختبار 35 رسالة</button>
+</form>
+<small id="status">لن يبدأ الاختبار إلا بعد إدخال الرمز.</small>
+<pre id="result">ستظهر النتائج هنا.</pre>
+</main>
+<script>
+const form=document.getElementById("run");
+const button=document.getElementById("submit");
+const status=document.getElementById("status");
+const output=document.getElementById("result");
+form.addEventListener("submit",async event=>{
+  event.preventDefault();
+  button.disabled=true;
+  status.textContent="جارٍ فحص الرسائل... لا تغلق الصفحة.";
+  output.textContent="جارٍ التنفيذ...";
+  try{
+    const response=await fetch("/internal/ai-dry-run",{
+      method:"POST",
+      headers:{"X-AI-Test-Secret":document.getElementById("secret").value}
+    });
+    const data=await response.json();
+    output.textContent=JSON.stringify(data,null,2);
+    status.textContent=response.ok?"انتهى الاختبار. راجع عدد استدعاءات AI والنتائج.":"تعذر إكمال الاختبار؛ راجع رسالة الخطأ.";
+  }catch(error){
+    status.textContent="تعذر الاتصال بالاختبار.";
+    output.textContent=String(error);
+  }finally{button.disabled=false;}
+});
+</script>
+</body></html>`;
 }
 
 async function runAiDryRun(env) {
