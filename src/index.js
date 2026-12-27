@@ -1,4 +1,4 @@
-import { classifyCandidateLocal } from "./local-classifier.js";
+import { classifyCandidateLocal, classifyCandidateWithAI } from "./local-classifier.js";
 import { buildContactUrl, getContactButton, cleanOutgoingTripText, inspectForwardedMessage } from "./contact-links.js";
 
 const CITIES = ["الدمام", "الخبر", "الظهران", "القطيف", "سيهات", "صفوى", "رأس تنورة", "الجبيل", "الأحساء"];
@@ -29,7 +29,7 @@ export default {
       }
       try {
         const candidate = await request.json();
-        const result = await reviewAndStoreTrip(candidate, env);
+        const result = await reviewAndStoreTrip(candidate, env, ctx);
         return json(result, 200);
       } catch (error) {
         const stage = error?.stage || "request_processing";
@@ -207,7 +207,7 @@ function validCandidate(c) {
   return true;
 }
 
-async function reviewAndStoreTrip(candidate, env) {
+async function reviewAndStoreTrip(candidate, env, ctx) {
   let stage = "candidate_validation";
   try {
   if (!validCandidate(candidate)) return { accepted: false, reason: "invalid_candidate" };
@@ -268,6 +268,34 @@ async function reviewAndStoreTrip(candidate, env) {
     (review.from_city !== null && !CITIES.includes(review.from_city))
   ) {
     return { accepted: false, reason: "not_a_clear_confirmed_trip" };
+  }
+
+  // Shadow-only AI review: it runs after the existing local filter and cannot
+  // change acceptance, storage, or delivery. Its result is logged without message text.
+  if (env.AI && typeof env.AI.run === "function" && ctx?.waitUntil) {
+    ctx.waitUntil((async () => {
+      try {
+        const aiReview = await classifyCandidateWithAI(
+          candidate.message_text,
+          source[0].city || null,
+          knownAreas,
+          env.AI
+        );
+        console.log("ai_shadow_review_result", JSON.stringify({
+          status: aiReview ? "completed" : "invalid_output",
+          classification: aiReview?.ai_classification || "unclear",
+          accepted_by_ai: Boolean(aiReview && aiReview.is_clear_customer_request === true && aiReview.is_driver_or_service_ad === false && Number(aiReview.confidence) >= 0.75 && aiReview.from_area),
+          confidence: aiReview?.confidence ?? null,
+          from_city: aiReview?.from_city ?? null,
+          from_area: aiReview?.from_area ?? null,
+          to_city: aiReview?.to_city ?? null,
+          to_area: aiReview?.to_area ?? null,
+          trip_type: aiReview?.trip_type ?? null
+        }));
+      } catch (error) {
+        console.warn("ai_shadow_review_failed", String(error?.message || error).slice(0, 160));
+      }
+    })());
   }
 
   stage = "incoming_message_write";
