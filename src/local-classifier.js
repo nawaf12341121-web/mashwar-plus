@@ -258,6 +258,7 @@ export async function classifyCandidateWithAI(messageText, sourceCity = null, kn
     max_tokens: 120
   });
 
+  const usage = response?.usage || response?.result?.usage || {};
   let data = response?.response ?? response?.result ?? response;
   if (typeof data === "string") {
     try { data = JSON.parse(data); } catch { return null; }
@@ -273,7 +274,12 @@ export async function classifyCandidateWithAI(messageText, sourceCity = null, kn
     return {
       ...rejectResult(classification === "driver_offer"),
       confidence,
-      ai_classification: classification
+      ai_classification: classification,
+      ai_usage: {
+        prompt_tokens: usage.prompt_tokens ?? null,
+        completion_tokens: usage.completion_tokens ?? null,
+        total_tokens: usage.total_tokens ?? null
+      }
     };
   }
 
@@ -322,6 +328,11 @@ export async function classifyCandidateWithAI(messageText, sourceCity = null, kn
     to_city_source: toSource,
     to_area: groundedTo ? cleanArea(groundedTo) : null,
     trip_type: tripType,
-    ai_classification: classification
+    ai_classification: classification,
+    ai_usage: {
+      prompt_tokens: usage.prompt_tokens ?? null,
+      completion_tokens: usage.completion_tokens ?? null,
+      total_tokens: usage.total_tokens ?? null
+    }
   };
 }
