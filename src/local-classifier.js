@@ -237,7 +237,7 @@ export async function classifyCandidateWithAI(messageText, sourceCity = null, kn
     "أعد كائن JSON واحداً فقط بلا Markdown أو شرح، وبالمفاتيح التالية كلها: classification, confidence, from_area, to_area, from_city, to_city, trip_type.",
     "classification يجب أن تكون واحدة فقط من: customer_request أو driver_offer أو unrelated أو unclear.",
     "confidence رقم بين 0 و1. استخدم null للموقع غير المذكور. trip_type واحدة من: monthly أو daily أو one_time أو within_city أو between_cities أو unknown.",
-    "مثال للشكل المطلوب: {\\"classification\\":\\"customer_request\\",\\"confidence\\":0.95,\\"from_area\\":null,\\"to_area\\":\\"مدارس الظهران\\",\\"from_city\\":\\"الظهران\\",\\"to_city\\":\\"الظهران\\",\\"trip_type\\":\\"daily\\"}."
+    "مثال للشكل المطلوب: {\"classification\":\"customer_request\\",\\"confidence\\":0.95,\\"from_area\\":null,\\"to_area\\":\\"مدارس الظهران\\",\\"from_city\\":\\"الظهران\\",\\"to_city\\":\\"الظهران\\",\\"trip_type\\":\\"daily\\"}."
   ].join("\n");
 
   const userPrompt = JSON.stringify({
