@@ -243,20 +243,29 @@ const output=document.getElementById("result");
 form.addEventListener("submit",async event=>{
   event.preventDefault();
   button.disabled=true;
-  status.textContent="جارٍ فحص الرسائل... لا تغلق الصفحة.";
+  status.textContent="بدأت الصفحة تجهيز الاتصال...";
   output.textContent="جارٍ التنفيذ...";
   try{
-    const response=await fetch("/internal/ai-dry-run",{
+    const endpoint=window.location.origin+"/internal/ai-dry-run";
+    status.textContent="تم تجهيز الرابط، جارٍ إرسال الطلب...";
+    const response=await fetch(endpoint,{
       method:"POST",
-      headers:{"Content-Type":"application/json"},
+      headers:{"content-type":"application/json"},
       body:JSON.stringify({secret:document.getElementById("secret").value})
     });
-    const data=await response.json();
+    status.textContent="وصل رد الخادم ("+response.status+")، جارٍ قراءة النتيجة...";
+    const raw=await response.text();
+    let data;
+    try{data=JSON.parse(raw);}catch(parseError){
+      output.textContent="استجابة غير بصيغة JSON.\nHTTP: "+response.status+"\nContent-Type: "+(response.headers.get("content-type")||"غير محدد")+"\n\n"+raw.slice(0,1200);
+      status.textContent="وصل رد، لكن تعذرت قراءة تنسيقه.";
+      return;
+    }
     output.textContent=JSON.stringify(data,null,2);
-    status.textContent=response.ok?"انتهى الاختبار. راجع عدد استدعاءات AI والنتائج.":"تعذر إكمال الاختبار؛ راجع رسالة الخطأ.";
+    status.textContent=response.ok?"انتهى الاختبار. راجع النتائج.":"الخادم أعاد خطأ HTTP "+response.status+".";
   }catch(error){
-    status.textContent="تعذر الاتصال بالاختبار.";
-    output.textContent=String(error);
+    status.textContent="تعذر الاتصال. مرحلة الخطأ موضحة أدناه.";
+    output.textContent=String(error)+"\n\n"+(error&&error.stack?error.stack:"");
   }finally{button.disabled=false;}
 });
 </script>
