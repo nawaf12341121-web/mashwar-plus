@@ -269,8 +269,11 @@ export async function classifyCandidateWithAI(messageText, sourceCity = null, kn
 
   if (Array.isArray(data)) {
     data = data
-      .filter(part => part && (part.type === "text" || typeof part.text === "string"))
-      .map(part => typeof part === "string" ? part : part.text || "")
+      .map(part => typeof part === "string"
+        ? part
+        : part && (part.type === "text" || typeof part.text === "string")
+          ? part.text || ""
+          : "")
       .join("");
   }
 
