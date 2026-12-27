@@ -1,4 +1,4 @@
-import { classifyCandidateLocal } from "./local-classifier.js";
+import { classifyCandidateLocal, classifyCandidateWithAI } from "./local-classifier.js";
 import { buildContactUrl, getContactButton, cleanOutgoingTripText, inspectForwardedMessage } from "./contact-links.js";
 
 const CITIES = ["الدمام", "الخبر", "الظهران", "القطيف", "سيهات", "صفوى", "رأس تنورة", "الجبيل", "الأحساء"];
@@ -21,6 +21,35 @@ export default {
         telegram_setup,
         database_setup
       });
+    }
+
+    if (request.method === "GET" && url.pathname === "/internal/ai-test") {
+      return new Response(aiTestPage(), {
+        headers: {
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "no-store"
+        }
+      });
+    }
+
+    if (request.method === "POST" && url.pathname === "/internal/ai-dry-run") {
+      let suppliedSecret = "";
+      try {
+        const body = await request.json();
+        suppliedSecret = String(body?.secret || "");
+      } catch {
+        return new Response("Bad Request", { status: 400 });
+      }
+      if (!env.AI_TEST_SECRET || suppliedSecret !== env.AI_TEST_SECRET) {
+        return new Response("Unauthorized", { status: 401 });
+      }
+      try {
+        const result = await runAiDryRun(env);
+        return json(result);
+      } catch (error) {
+        console.error("ai_dry_run_failed", String(error?.message || error).slice(0, 180));
+        return json({ ok: false, error: "ai_dry_run_failed" }, 503);
+      }
     }
 
     if (request.method === "POST" && url.pathname === "/internal/ingest-trip") {
@@ -179,6 +208,161 @@ async function db(path, env, options = {}) {
   return text ? JSON.parse(text) : [];
 }
 
+function aiTestPage() {
+  return `<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>اختبار الذكاء الاصطناعي — مشوار بلس</title>
+<style>
+body{font-family:system-ui,-apple-system,sans-serif;margin:0;padding:20px;background:#f5f7fb;color:#172033}
+main{max-width:760px;margin:auto;background:#fff;padding:20px;border-radius:14px}
+input,button{font:inherit;padding:12px;border-radius:9px;width:100%;box-sizing:border-box;margin:8px 0}
+input{border:1px solid #ccd3df}button{border:0;background:#1769aa;color:#fff;font-weight:700}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#101827;color:#e5edf7;padding:14px;border-radius:10px;direction:ltr;text-align:left;font-size:12px}
+small{color:#596579}
+</style>
+</head>
+<body><main>
+<h2>اختبار AI — مشوار بلس</h2>
+<p>اختبار قراءة فقط لآخر 48 رسالة محفوظة. لن يتم نشر الرسائل أو تعديل قاعدة البيانات.</p>
+<form id="run">
+<label for="secret">رمز الاختبار السري</label>
+<input id="secret" type="password" autocomplete="off" required>
+<button id="submit" type="submit">ابدأ اختبار 48 رسالة</button>
+</form>
+<small id="status">لن يبدأ الاختبار إلا بعد إدخال الرمز.</small>
+<pre id="result">ستظهر النتائج هنا.</pre>
+</main>
+<script>
+const form=document.getElementById("run");
+const button=document.getElementById("submit");
+const status=document.getElementById("status");
+const output=document.getElementById("result");
+form.addEventListener("submit",async event=>{
+  event.preventDefault();
+  button.disabled=true;
+  status.textContent="بدأت الصفحة تجهيز الاتصال...";
+  output.textContent="جارٍ التنفيذ...";
+  try{
+    const endpoint=window.location.origin+"/internal/ai-dry-run";
+    status.textContent="تم تجهيز الرابط، جارٍ إرسال الطلب...";
+    const response=await fetch(endpoint,{
+      method:"POST",
+      headers:{"content-type":"application/json"},
+      body:JSON.stringify({secret:document.getElementById("secret").value})
+    });
+    status.textContent="وصل رد الخادم ("+response.status+")، جارٍ قراءة النتيجة...";
+    const raw=await response.text();
+    let data;
+    try{data=JSON.parse(raw);}catch(parseError){
+      output.textContent="استجابة غير بصيغة JSON.\nHTTP: "+response.status+"\nContent-Type: "+(response.headers.get("content-type")||"غير محدد")+"\n\n"+raw.slice(0,1200);
+      status.textContent="وصل رد، لكن تعذرت قراءة تنسيقه.";
+      return;
+    }
+    output.textContent=JSON.stringify(data,null,2);
+    status.textContent=response.ok?"انتهى الاختبار. راجع النتائج.":"الخادم أعاد خطأ HTTP "+response.status+".";
+  }catch(error){
+    status.textContent="تعذر الاتصال. مرحلة الخطأ موضحة أدناه.";
+    output.textContent=String(error)+"\n\n"+(error&&error.stack?error.stack:"");
+  }finally{button.disabled=false;}
+});
+</script>
+</body></html>`;
+}
+
+async function runAiDryRun(env) {
+  if (!env.AI || typeof env.AI.run !== "function") throw new Error("Workers AI binding is unavailable");
+
+  const [messages, knownAreas] = await Promise.all([
+    db("incoming_messages?select=id,source_id,message_text,created_at&message_text=neq.&order=created_at.desc&limit=48", env),
+    db("areas?is_active=eq.true&select=name,city", env)
+  ]);
+  const sourceIds = [...new Set((messages || []).map(row => row.source_id).filter(Boolean))];
+  const sources = sourceIds.length
+    ? await db("sources?id=in.(" + sourceIds.map(encodeURIComponent).join(",") + ")&select=id,city", env)
+    : [];
+  const sourceCities = new Map((sources || []).map(row => [row.id, row.city || null]));
+
+  const results = [];
+  let aiCalls = 0;
+  let stoppedOnError = false;
+  for (const row of messages || []) {
+    const text = String(row.message_text || "");
+    const sourceCity = sourceCities.get(row.source_id) || null;
+    const local = classifyCandidateLocal(text, sourceCity, knownAreas);
+    if (
+      local.is_clear_customer_request !== true ||
+      local.is_driver_or_service_ad !== false ||
+      Number(local.confidence) < 0.75 ||
+      !local.from_area
+    ) {
+      results.push({
+        id: row.id,
+        created_at: row.created_at,
+        message_text: text,
+        local_filter: "rejected",
+        ai_status: "not_called",
+        reason: "did_not_pass_existing_local_filter"
+      });
+      continue;
+    }
+
+    try {
+      aiCalls += 1;
+      const ai = await classifyCandidateWithAI(text, sourceCity, knownAreas, env.AI);
+      if (!ai) {
+        results.push({
+          id: row.id,
+          created_at: row.created_at,
+          message_text: text,
+          local_filter: "passed",
+          ai_status: "error",
+          reason: "ai_returned_no_valid_classification"
+        });
+        stoppedOnError = true;
+        break;
+      }
+      results.push({
+        id: row.id,
+        created_at: row.created_at,
+        message_text: text,
+        local_filter: "passed",
+        ai_status: "completed",
+        ai_classification: ai.ai_classification || "invalid_or_unclear",
+        accepted_by_ai: ai.is_clear_customer_request === true && ai.is_driver_or_service_ad === false && Number(ai.confidence) >= 0.75 && Boolean(ai.from_area),
+        confidence: ai.confidence,
+        from_city: ai.from_city,
+        from_area: ai.from_area,
+        to_city: ai.to_city,
+        to_area: ai.to_area,
+        trip_type: ai.trip_type
+      });
+    } catch (error) {
+      results.push({
+        id: row.id,
+        created_at: row.created_at,
+        message_text: text,
+        local_filter: "passed",
+        ai_status: "error",
+        reason: String(error?.message || error).slice(0, 180)
+      });
+      stoppedOnError = true;
+      break;
+    }
+  }
+
+  return {
+    ok: !stoppedOnError,
+    mode: "read_only_dry_run",
+    sample_size: (messages || []).length,
+    ai_calls: aiCalls,
+    stopped_on_error: stoppedOnError,
+    results
+  };
+}
+
 function extractSaudiMobile(messageText) {
   const matches = String(messageText || "").match(/(?:^|[^\d])((?:00966|\+?966|0)?[\s().-]*5(?:[\s().-]*\d){8})(?!\d)/g) || [];
   for (const raw of matches) {
@@ -227,7 +411,29 @@ async function reviewAndStoreTrip(candidate, env) {
   const phone = extractSaudiMobile(candidate.message_text);
   const contactUrl = buildContactUrl({ username, phone, userId: candidate.sender_telegram_user_id });
   stage = "local_classification";
-  const review = classifyCandidateLocal(candidate.message_text, source[0].city || null, knownAreas);
+  const localReview = classifyCandidateLocal(candidate.message_text, source[0].city || null, knownAreas);
+  const localConfidence = Number(localReview.confidence);
+  if (
+    localReview.is_clear_customer_request !== true ||
+    localReview.is_driver_or_service_ad !== false ||
+    !Number.isFinite(localConfidence) ||
+    localConfidence < 0.75 ||
+    !localReview.from_area ||
+    (localReview.from_city !== null && !CITIES.includes(localReview.from_city))
+  ) {
+    return { accepted: false, reason: "not_a_clear_confirmed_trip" };
+  }
+
+  // AI runs only after the existing local filter has approved the candidate.
+  // A model error is thrown so Madar receives HTTP 503 and retries the queue row.
+  stage = "ai_classification";
+  const review = await classifyCandidateWithAI(
+    candidate.message_text,
+    source[0].city || null,
+    knownAreas,
+    env.AI
+  );
+  if (!review) throw new Error("AI classification unavailable or returned invalid output");
 
   // For a clearly local trip, a single supported city explicitly named in the
   // message is authoritative for both endpoints. This prevents the model from
