@@ -270,10 +270,16 @@ async function reviewAndStoreTrip(candidate, env, ctx) {
     return { accepted: false, reason: "not_a_clear_confirmed_trip" };
   }
 
-  // Shadow-only AI review: it runs after the existing local filter and cannot
-  // change acceptance, storage, or delivery. Its result is logged without message text.
+  // Shadow-only AI review: persist the result for admin visibility; never affect trip acceptance or delivery.
   if (env.AI && typeof env.AI.run === "function" && ctx?.waitUntil) {
     ctx.waitUntil((async () => {
+      const baseLog = {
+        source_id: candidate.source_id,
+        telegram_chat_id: candidate.telegram_chat_id,
+        telegram_message_id: candidate.telegram_message_id,
+        message_text: candidate.message_text,
+        model_name: "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+      };
       try {
         const aiReview = await classifyCandidateWithAI(
           candidate.message_text,
@@ -281,19 +287,79 @@ async function reviewAndStoreTrip(candidate, env, ctx) {
           knownAreas,
           env.AI
         );
+        const classification = aiReview?.ai_classification || "unclear";
+        const acceptedByAI = Boolean(
+          aiReview &&
+          aiReview.is_clear_customer_request === true &&
+          aiReview.is_driver_or_service_ad === false &&
+          Number(aiReview.confidence) >= 0.75 &&
+          aiReview.from_area
+        );
+        const reason = classification === "customer_request"
+          ? (acceptedByAI ? "طلب عميل واضح" : "طلب عميل لكن البيانات أو الثقة غير كافية")
+          : classification === "driver_offer" ? "إعلان أو عرض خدمة من كابتن"
+          : classification === "unrelated" ? "رسالة خارج نطاق المشاوير والتوصيل"
+          : "الرسالة غير واضحة أو لم يستطع النموذج تحديد المقصود";
+        const usage = aiReview?.ai_usage || {};
+        const promptTokens = Number.isFinite(Number(usage.prompt_tokens)) ? Number(usage.prompt_tokens) : null;
+        const completionTokens = Number.isFinite(Number(usage.completion_tokens)) ? Number(usage.completion_tokens) : null;
+        const totalTokens = Number.isFinite(Number(usage.total_tokens))
+          ? Number(usage.total_tokens)
+          : (promptTokens !== null && completionTokens !== null ? promptTokens + completionTokens : null);
+        let estimatedCost = null;
+        const inputRate = Number(env.AI_COST_PER_1K_INPUT_USD);
+        const outputRate = Number(env.AI_COST_PER_1K_OUTPUT_USD);
+        if (promptTokens !== null && completionTokens !== null &&
+            Number.isFinite(inputRate) && inputRate >= 0 &&
+            Number.isFinite(outputRate) && outputRate >= 0) {
+          estimatedCost = (promptTokens * inputRate + completionTokens * outputRate) / 1000;
+        }
+        await db("ai_review_logs?on_conflict=telegram_chat_id,telegram_message_id", env, {
+          method: "POST",
+          prefer: "resolution=merge-duplicates,return=minimal",
+          body: JSON.stringify([{
+            ...baseLog,
+            ai_status: aiReview ? "completed" : "invalid_output",
+            ai_classification: aiReview ? classification : "unclear",
+            accepted_by_ai: aiReview ? acceptedByAI : null,
+            reason: aiReview ? reason : "لم يرجع الذكاء الاصطناعي نتيجة قابلة للاستخدام",
+            confidence: aiReview?.confidence ?? null,
+            from_city: aiReview?.from_city ?? null,
+            from_area: aiReview?.from_area ?? null,
+            to_city: aiReview?.to_city ?? null,
+            to_area: aiReview?.to_area ?? null,
+            trip_type: aiReview?.trip_type ?? null,
+            prompt_tokens: promptTokens,
+            completion_tokens: completionTokens,
+            total_tokens: totalTokens,
+            estimated_cost_usd: estimatedCost
+          }])
+        });
+        try { await checkAiUsageAlerts(env); }
+        catch (alertError) {
+          console.warn("ai_usage_alert_check_failed", String(alertError?.message || alertError).slice(0, 140));
+        }
         console.log("ai_shadow_review_result", JSON.stringify({
           status: aiReview ? "completed" : "invalid_output",
-          classification: aiReview?.ai_classification || "unclear",
-          accepted_by_ai: Boolean(aiReview && aiReview.is_clear_customer_request === true && aiReview.is_driver_or_service_ad === false && Number(aiReview.confidence) >= 0.75 && aiReview.from_area),
-          confidence: aiReview?.confidence ?? null,
-          from_city: aiReview?.from_city ?? null,
-          from_area: aiReview?.from_area ?? null,
-          to_city: aiReview?.to_city ?? null,
-          to_area: aiReview?.to_area ?? null,
-          trip_type: aiReview?.trip_type ?? null
+          classification, accepted_by_ai: acceptedByAI, confidence: aiReview?.confidence ?? null,
+          prompt_tokens: promptTokens, completion_tokens: completionTokens, total_tokens: totalTokens
         }));
       } catch (error) {
-        console.warn("ai_shadow_review_failed", String(error?.message || error).slice(0, 160));
+        const detail = String(error?.message || error).slice(0, 180);
+        console.warn("ai_shadow_review_failed", detail);
+        try {
+          await db("ai_review_logs?on_conflict=telegram_chat_id,telegram_message_id", env, {
+            method: "POST",
+            prefer: "resolution=merge-duplicates,return=minimal",
+            body: JSON.stringify([{
+              ...baseLog, ai_status: "failed", ai_classification: "unclear",
+              accepted_by_ai: null, reason: "تعذر فحص الرسالة بسبب خطأ في خدمة الذكاء الاصطناعي",
+              error_message: detail
+            }])
+          });
+        } catch (storeError) {
+          console.error("ai_shadow_review_log_failed", String(storeError?.message || storeError).slice(0, 160));
+        }
       }
     })());
   }
@@ -578,6 +644,7 @@ async function handleUpdate(update, env) {
 
     if (isAdmin(u.id, env) && t.startsWith("/admin")) {
       const p = t.split(/\s+/);
+      if (p[1] === "ai") return adminAiHome(m.chat.id, env);
       if (p[1] === "pending") return adminPending(m.chat.id, Number(p[2] || 0), env);
       if (p[1] === "subscribers") return adminSubscribers(m.chat.id, Number(p[2] || 0), env);
       if (p[1] === "search") return adminSearch(m.chat.id, p.slice(2).join(" "), env);
@@ -626,6 +693,8 @@ async function handleUpdate(update, env) {
       if (!isAdmin(q.from?.id, env)) return telegram("answerCallbackQuery", { callback_query_id: q.id, text: "غير مصرح لك." }, env);
       await telegram("answerCallbackQuery", { callback_query_id: q.id }, env);
       if (data === "adm:home") return adminHome(q.message.chat.id, env);
+      if (data === "adm:ai") return adminAiHome(q.message.chat.id, env);
+      if (data.startsWith("adm:ai:logs:")) return adminAiLogs(q.message.chat.id, Number(data.split(":")[3] || 0), env);
       if (data.startsWith("adm:pending:")) return adminPending(q.message.chat.id, Number(data.split(":")[2] || 0), env);
       if (data.startsWith("adm:subs:")) return adminSubscribers(q.message.chat.id, Number(data.split(":")[2] || 0), env);
       if (data.startsWith("adm:activate:")) return adminActivate(q.message.chat.id, data.slice(13), env);
@@ -705,8 +774,109 @@ async function adminHome(chatId, env) {
       "\nطلبات الاشتراك: " + results[3].length + "\n\nاختر القسم:",
     reply_markup: { inline_keyboard: [
       [{ text: "طلبات الاشتراك", callback_data: "adm:pending:0" }],
-      [{ text: "المشتركون", callback_data: "adm:subs:0" }]
+      [{ text: "المشتركون", callback_data: "adm:subs:0" }],
+      [{ text: "🤖 مراقبة الذكاء الاصطناعي", callback_data: "adm:ai" }]
     ] }
+  }, env);
+}
+
+async function checkAiUsageAlerts(env) {
+  const budget = Number(env.AI_MONTHLY_BUDGET_USD);
+  if (!Number.isFinite(budget) || budget <= 0) return;
+  const now = new Date();
+  const periodMonth = now.toISOString().slice(0, 7) + "-01";
+  const monthStart = periodMonth + "T00:00:00.000Z";
+  const rows = await db("ai_review_logs?created_at=gte." + encodeURIComponent(monthStart) +
+    "&select=estimated_cost_usd&limit=1000", env);
+  if (!rows.some(r => r.estimated_cost_usd !== null && r.estimated_cost_usd !== undefined)) return;
+  const monthCost = rows.reduce((sum, r) => sum + (Number(r.estimated_cost_usd) || 0), 0);
+  for (const threshold of [70, 85, 95]) {
+    if (monthCost < budget * threshold / 100) continue;
+    const inserted = await db("ai_usage_alerts?on_conflict=period_month,threshold_percent", env, {
+      method: "POST",
+      prefer: "resolution=ignore-duplicates,return=representation",
+      body: JSON.stringify([{ period_month: periodMonth, threshold_percent: threshold }])
+    });
+    if (!inserted.length) continue;
+    try {
+      await telegram("sendMessage", {
+        chat_id: env.ADMIN_TELEGRAM_USER_ID,
+        text: "تنبيه استخدام الذكاء الاصطناعي ⚠️\nوصل الاستهلاك التقديري إلى " + threshold +
+          "% من ميزانية المراقبة الشهرية.\nالمصروف التقديري: $" + monthCost.toFixed(4) +
+          " من $" + budget.toFixed(2) + ".\nهذا تقدير داخلي وليس رصيد المزود أو فاتورة نهائية."
+      }, env);
+    } catch (error) {
+      console.warn("ai_usage_alert_send_failed", String(error?.message || error).slice(0, 140));
+    }
+  }
+}
+
+async function adminAiHome(chatId, env) {
+  const since = new Date(Date.now() - 30 * 86400000).toISOString();
+  const rows = await db("ai_review_logs?created_at=gte." + encodeURIComponent(since) +
+    "&select=ai_status,ai_classification,accepted_by_ai,prompt_tokens,completion_tokens,total_tokens,estimated_cost_usd&order=created_at.desc&limit=1000", env);
+  const completed = rows.filter(r => r.ai_status === "completed");
+  const requests = rows.length;
+  const accepted = completed.filter(r => r.accepted_by_ai === true).length;
+  const rejected = completed.filter(r => r.accepted_by_ai === false).length;
+  const failed = rows.filter(r => r.ai_status !== "completed").length;
+  const tokens = rows.reduce((n, r) => n + (Number(r.total_tokens) || 0), 0);
+  const costKnown = rows.some(r => r.estimated_cost_usd !== null && r.estimated_cost_usd !== undefined);
+  const cost = rows.reduce((n, r) => n + (Number(r.estimated_cost_usd) || 0), 0);
+  const budget = Number(env.AI_MONTHLY_BUDGET_USD);
+  const budgetLine = Number.isFinite(budget) && budget > 0
+    ? "\nميزانية المراقبة الشهرية: $" + budget.toFixed(2) + " (تقدير وليست رصيد المزود)"
+    : "\nميزانية شهرية: غير محددة";
+  const costLine = costKnown ? "$" + cost.toFixed(4) : "غير متاح — لم تُضبط أسعار الرموز";
+  const balanceLine = "رصيد المزود المتبقي: غير متاح من سجل الاستدعاءات";
+  return telegram("sendMessage", {
+    chat_id: chatId,
+    text: "🤖 مراقبة الذكاء الاصطناعي — آخر 30 يوماً\n\n" +
+      "إجمالي الفحوصات المسجلة: " + requests +
+      "\nطلبات العملاء: " + accepted +
+      "\nالتصنيفات غير المقبولة: " + rejected +
+      "\nالأخطاء/المخرجات غير الصالحة: " + failed +
+      "\nإجمالي الرموز: " + (tokens || "غير متاح") +
+      "\nالتكلفة المحسوبة: " + costLine +
+      budgetLine + "\n" + balanceLine +
+      "\n\nملاحظة: AI يفحص فقط الرسائل التي اجتازت الفلتر المحلي. لا يغيّر قرار النشر حالياً.",
+    reply_markup: { inline_keyboard: [
+      [{ text: "📋 آخر الرسائل وسبب التصنيف", callback_data: "adm:ai:logs:0" }],
+      [{ text: "تحديث", callback_data: "adm:ai" }],
+      [{ text: "رجوع", callback_data: "adm:home" }]
+    ] }
+  }, env);
+}
+
+async function adminAiLogs(chatId, page, env) {
+  page = Math.max(0, page);
+  const logs = await db("ai_review_logs?select=created_at,message_text,ai_status,ai_classification,accepted_by_ai,reason,confidence,total_tokens,estimated_cost_usd&order=created_at.desc&limit=5&offset=" + (page * 5), env);
+  const lines = logs.map((r, i) => {
+    const label = r.ai_status === "failed" ? "خطأ" :
+      r.ai_status !== "completed" ? "نتيجة غير صالحة" :
+      r.ai_classification === "customer_request" ? (r.accepted_by_ai ? "طلب عميل — قبول AI" : "طلب عميل — غير مكتمل") :
+      r.ai_classification === "driver_offer" ? "إعلان كابتن" :
+      r.ai_classification === "unrelated" ? "خارج النطاق" : "غير واضح";
+    const date = r.created_at ? new Date(r.created_at).toLocaleString("ar-SA") : "—";
+    return (page * 5 + i + 1) + ") " + label + "\n" + date +
+      "\nالرسالة: " + String(r.message_text || "").slice(0, 350) +
+      "\nالسبب: " + (r.reason || "غير متوفر") +
+      "\nالثقة: " + (r.confidence === null ? "—" : Math.round(Number(r.confidence) * 100) + "%") +
+      " | الرموز: " + (r.total_tokens ?? "غير متاح");
+  });
+  const nav = [];
+  if (page > 0) nav.push({ text: "السابق", callback_data: "adm:ai:logs:" + (page - 1) });
+  if (logs.length === 5) nav.push({ text: "التالي", callback_data: "adm:ai:logs:" + (page + 1) });
+  const keyboard = [];
+  if (nav.length) keyboard.push(nav);
+  keyboard.push([{ text: "ملخص الاستخدام", callback_data: "adm:ai" }]);
+  keyboard.push([{ text: "رجوع", callback_data: "adm:home" }]);
+  return telegram("sendMessage", {
+    chat_id: chatId,
+    text: logs.length ? "📋 سجل مراجعات AI — صفحة " + (page + 1) + "\n\n" + lines.join("\n\n") :
+      "لا توجد نتائج AI مسجلة حتى الآن. لن تظهر إلا الرسائل التي اجتازت الفلتر المحلي بعد نشر التحديث.",
+    reply_markup: { inline_keyboard: keyboard },
+    disable_web_page_preview: true
   }, env);
 }
 
