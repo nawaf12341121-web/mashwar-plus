@@ -253,15 +253,43 @@ export async function classifyCandidateWithAI(messageText, sourceCity = null, kn
       { role: "user", content: userPrompt }
     ],
     temperature: 0,
-    max_tokens: 180
+    chat_template_kwargs: { enable_thinking: false },
+    max_tokens: 300
   });
 
+  // Workers AI chat-completion models return OpenAI-style choices[].message.content.
+  // Keep compatibility with older Workers AI response wrappers as well.
   const usage = response?.usage || response?.result?.usage || {};
-  let data = response?.response ?? response?.result ?? response;
-  if (typeof data === "string") {
-    try { data = JSON.parse(data); } catch { return null; }
+  const envelope = response?.result ?? response;
+  const choice = envelope?.choices?.[0] ?? response?.choices?.[0] ?? null;
+  let data = choice?.message?.content
+    ?? envelope?.response
+    ?? response?.response
+    ?? envelope;
+
+  if (Array.isArray(data)) {
+    data = data
+      .map(part => typeof part === "string"
+        ? part
+        : part && (part.type === "text" || typeof part.text === "string")
+          ? part.text || ""
+          : "")
+      .join("");
   }
-  if (!data || typeof data !== "object") return null;
+
+  if (typeof data === "string") {
+    const trimmed = data.trim().replace(/^\x60{3}(?:json)?\s*/i, "").replace(/\s*\x60{3}$/i, "");
+    try {
+      data = JSON.parse(trimmed);
+    } catch {
+      const start = trimmed.indexOf("{");
+      const end = trimmed.lastIndexOf("}");
+      if (start < 0 || end <= start) return null;
+      try { data = JSON.parse(trimmed.slice(start, end + 1)); }
+      catch { return null; }
+    }
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) return null;
 
   const classification = data.classification;
   const confidence = Number(data.confidence);
