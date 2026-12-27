@@ -790,21 +790,21 @@ async function adminAiHome(chatId, env) {
   const cost = rows.reduce((n, r) => n + (Number(r.estimated_cost_usd) || 0), 0);
   const budget = Number(env.AI_MONTHLY_BUDGET_USD);
   const budgetLine = Number.isFinite(budget) && budget > 0
-    ? "\\nميزانية المراقبة الشهرية: $" + budget.toFixed(2) + " (تقدير وليست رصيد المزود)"
-    : "\\nميزانية شهرية: غير محددة";
+    ? "\nميزانية المراقبة الشهرية: $" + budget.toFixed(2) + " (تقدير وليست رصيد المزود)"
+    : "\nميزانية شهرية: غير محددة";
   const costLine = costKnown ? "$" + cost.toFixed(4) : "غير متاح — لم تُضبط أسعار الرموز";
   const balanceLine = "رصيد المزود المتبقي: غير متاح من سجل الاستدعاءات";
   return telegram("sendMessage", {
     chat_id: chatId,
-    text: "🤖 مراقبة الذكاء الاصطناعي — آخر 30 يوماً\\n\\n" +
+    text: "🤖 مراقبة الذكاء الاصطناعي — آخر 30 يوماً\n\n" +
       "إجمالي الفحوصات المسجلة: " + requests +
-      "\\nطلبات العملاء: " + accepted +
-      "\\nالتصنيفات غير المقبولة: " + rejected +
-      "\\nالأخطاء/المخرجات غير الصالحة: " + failed +
-      "\\nإجمالي الرموز: " + (tokens || "غير متاح") +
-      "\\nالتكلفة المحسوبة: " + costLine +
-      budgetLine + "\\n" + balanceLine +
-      "\\n\\nملاحظة: AI يفحص فقط الرسائل التي اجتازت الفلتر المحلي. لا يغيّر قرار النشر حالياً.",
+      "\nطلبات العملاء: " + accepted +
+      "\nالتصنيفات غير المقبولة: " + rejected +
+      "\nالأخطاء/المخرجات غير الصالحة: " + failed +
+      "\nإجمالي الرموز: " + (tokens || "غير متاح") +
+      "\nالتكلفة المحسوبة: " + costLine +
+      budgetLine + "\n" + balanceLine +
+      "\n\nملاحظة: AI يفحص فقط الرسائل التي اجتازت الفلتر المحلي. لا يغيّر قرار النشر حالياً.",
     reply_markup: { inline_keyboard: [
       [{ text: "📋 آخر الرسائل وسبب التصنيف", callback_data: "adm:ai:logs:0" }],
       [{ text: "تحديث", callback_data: "adm:ai" }],
@@ -823,10 +823,10 @@ async function adminAiLogs(chatId, page, env) {
       r.ai_classification === "driver_offer" ? "إعلان كابتن" :
       r.ai_classification === "unrelated" ? "خارج النطاق" : "غير واضح";
     const date = r.created_at ? new Date(r.created_at).toLocaleString("ar-SA") : "—";
-    return (page * 5 + i + 1) + ") " + label + "\\n" + date +
-      "\\nالرسالة: " + String(r.message_text || "").slice(0, 350) +
-      "\\nالسبب: " + (r.reason || "غير متوفر") +
-      "\\nالثقة: " + (r.confidence === null ? "—" : Math.round(Number(r.confidence) * 100) + "%") +
+    return (page * 5 + i + 1) + ") " + label + "\n" + date +
+      "\nالرسالة: " + String(r.message_text || "").slice(0, 350) +
+      "\nالسبب: " + (r.reason || "غير متوفر") +
+      "\nالثقة: " + (r.confidence === null ? "—" : Math.round(Number(r.confidence) * 100) + "%") +
       " | الرموز: " + (r.total_tokens ?? "غير متاح");
   });
   const nav = [];
@@ -838,7 +838,7 @@ async function adminAiLogs(chatId, page, env) {
   keyboard.push([{ text: "رجوع", callback_data: "adm:home" }]);
   return telegram("sendMessage", {
     chat_id: chatId,
-    text: logs.length ? "📋 سجل مراجعات AI — صفحة " + (page + 1) + "\\n\\n" + lines.join("\\n\\n") :
+    text: logs.length ? "📋 سجل مراجعات AI — صفحة " + (page + 1) + "\n\n" + lines.join("\n\n") :
       "لا توجد نتائج AI مسجلة حتى الآن. لن تظهر إلا الرسائل التي اجتازت الفلتر المحلي بعد نشر التحديث.",
     reply_markup: { inline_keyboard: keyboard },
     disable_web_page_preview: true
