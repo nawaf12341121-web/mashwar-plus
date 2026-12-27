@@ -335,7 +335,10 @@ async function reviewAndStoreTrip(candidate, env, ctx) {
             estimated_cost_usd: estimatedCost
           }])
         });
-        await checkAiUsageAlerts(env);
+        try { await checkAiUsageAlerts(env); }
+        catch (alertError) {
+          console.warn("ai_usage_alert_check_failed", String(alertError?.message || alertError).slice(0, 140));
+        }
         console.log("ai_shadow_review_result", JSON.stringify({
           status: aiReview ? "completed" : "invalid_output",
           classification, accepted_by_ai: acceptedByAI, confidence: aiReview?.confidence ?? null,
@@ -798,9 +801,9 @@ async function checkAiUsageAlerts(env) {
     try {
       await telegram("sendMessage", {
         chat_id: env.ADMIN_TELEGRAM_USER_ID,
-        text: "تنبيه استخدام الذكاء الاصطناعي ⚠️\\nوصل الاستهلاك التقديري إلى " + threshold +
-          "% من ميزانية المراقبة الشهرية.\\nالمصروف التقديري: $" + monthCost.toFixed(4) +
-          " من $" + budget.toFixed(2) + ".\\nهذا تقدير داخلي وليس رصيد المزود أو فاتورة نهائية."
+        text: "تنبيه استخدام الذكاء الاصطناعي ⚠️\nوصل الاستهلاك التقديري إلى " + threshold +
+          "% من ميزانية المراقبة الشهرية.\nالمصروف التقديري: $" + monthCost.toFixed(4) +
+          " من $" + budget.toFixed(2) + ".\nهذا تقدير داخلي وليس رصيد المزود أو فاتورة نهائية."
       }, env);
     } catch (error) {
       console.warn("ai_usage_alert_send_failed", String(error?.message || error).slice(0, 140));
