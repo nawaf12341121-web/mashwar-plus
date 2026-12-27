@@ -1,4 +1,4 @@
-import { classifyCandidateLocal } from "./local-classifier.js";
+import { classifyCandidateLocal, classifyCandidateWithAI } from "./local-classifier.js";
 import { buildContactUrl, getContactButton, cleanOutgoingTripText, inspectForwardedMessage } from "./contact-links.js";
 
 const CITIES = ["الدمام", "الخبر", "الظهران", "القطيف", "سيهات", "صفوى", "رأس تنورة", "الجبيل", "الأحساء"];
@@ -21,6 +21,19 @@ export default {
         telegram_setup,
         database_setup
       });
+    }
+
+    if (request.method === "POST" && url.pathname === "/internal/ai-dry-run") {
+      if (!env.AI_TEST_SECRET || request.headers.get("X-AI-Test-Secret") !== env.AI_TEST_SECRET) {
+        return new Response("Unauthorized", { status: 401 });
+      }
+      try {
+        const result = await runAiDryRun(env);
+        return json(result);
+      } catch (error) {
+        console.error("ai_dry_run_failed", String(error?.message || error).slice(0, 180));
+        return json({ ok: false, error: "ai_dry_run_failed" }, 503);
+      }
     }
 
     if (request.method === "POST" && url.pathname === "/internal/ingest-trip") {
@@ -179,6 +192,97 @@ async function db(path, env, options = {}) {
   return text ? JSON.parse(text) : [];
 }
 
+async function runAiDryRun(env) {
+  if (!env.AI || typeof env.AI.run !== "function") throw new Error("Workers AI binding is unavailable");
+
+  const [messages, knownAreas] = await Promise.all([
+    db("incoming_messages?select=id,source_id,message_text,created_at&message_text=neq.&order=created_at.desc&limit=35", env),
+    db("areas?is_active=eq.true&select=name,city", env)
+  ]);
+  const sourceIds = [...new Set((messages || []).map(row => row.source_id).filter(Boolean))];
+  const sources = sourceIds.length
+    ? await db("sources?id=in.(" + sourceIds.map(encodeURIComponent).join(",") + ")&select=id,city", env)
+    : [];
+  const sourceCities = new Map((sources || []).map(row => [row.id, row.city || null]));
+
+  const results = [];
+  let aiCalls = 0;
+  let stoppedOnError = false;
+  for (const row of messages || []) {
+    const text = String(row.message_text || "");
+    const sourceCity = sourceCities.get(row.source_id) || null;
+    const local = classifyCandidateLocal(text, sourceCity, knownAreas);
+    if (
+      local.is_clear_customer_request !== true ||
+      local.is_driver_or_service_ad !== false ||
+      Number(local.confidence) < 0.75 ||
+      !local.from_area
+    ) {
+      results.push({
+        id: row.id,
+        created_at: row.created_at,
+        message_text: text,
+        local_filter: "rejected",
+        ai_status: "not_called",
+        reason: "did_not_pass_existing_local_filter"
+      });
+      continue;
+    }
+
+    try {
+      aiCalls += 1;
+      const ai = await classifyCandidateWithAI(text, sourceCity, knownAreas, env.AI);
+      if (!ai) {
+        results.push({
+          id: row.id,
+          created_at: row.created_at,
+          message_text: text,
+          local_filter: "passed",
+          ai_status: "error",
+          reason: "ai_returned_no_valid_classification"
+        });
+        stoppedOnError = true;
+        break;
+      }
+      results.push({
+        id: row.id,
+        created_at: row.created_at,
+        message_text: text,
+        local_filter: "passed",
+        ai_status: "completed",
+        ai_classification: ai.ai_classification || "invalid_or_unclear",
+        accepted_by_ai: ai.is_clear_customer_request === true && ai.is_driver_or_service_ad === false && Number(ai.confidence) >= 0.75 && Boolean(ai.from_area),
+        confidence: ai.confidence,
+        from_city: ai.from_city,
+        from_area: ai.from_area,
+        to_city: ai.to_city,
+        to_area: ai.to_area,
+        trip_type: ai.trip_type
+      });
+    } catch (error) {
+      results.push({
+        id: row.id,
+        created_at: row.created_at,
+        message_text: text,
+        local_filter: "passed",
+        ai_status: "error",
+        reason: String(error?.message || error).slice(0, 180)
+      });
+      stoppedOnError = true;
+      break;
+    }
+  }
+
+  return {
+    ok: !stoppedOnError,
+    mode: "read_only_dry_run",
+    sample_size: (messages || []).length,
+    ai_calls: aiCalls,
+    stopped_on_error: stoppedOnError,
+    results
+  };
+}
+
 function extractSaudiMobile(messageText) {
   const matches = String(messageText || "").match(/(?:^|[^\d])((?:00966|\+?966|0)?[\s().-]*5(?:[\s().-]*\d){8})(?!\d)/g) || [];
   for (const raw of matches) {
@@ -227,7 +331,29 @@ async function reviewAndStoreTrip(candidate, env) {
   const phone = extractSaudiMobile(candidate.message_text);
   const contactUrl = buildContactUrl({ username, phone, userId: candidate.sender_telegram_user_id });
   stage = "local_classification";
-  const review = classifyCandidateLocal(candidate.message_text, source[0].city || null, knownAreas);
+  const localReview = classifyCandidateLocal(candidate.message_text, source[0].city || null, knownAreas);
+  const localConfidence = Number(localReview.confidence);
+  if (
+    localReview.is_clear_customer_request !== true ||
+    localReview.is_driver_or_service_ad !== false ||
+    !Number.isFinite(localConfidence) ||
+    localConfidence < 0.75 ||
+    !localReview.from_area ||
+    (localReview.from_city !== null && !CITIES.includes(localReview.from_city))
+  ) {
+    return { accepted: false, reason: "not_a_clear_confirmed_trip" };
+  }
+
+  // AI runs only after the existing local filter has approved the candidate.
+  // A model error is thrown so Madar receives HTTP 503 and retries the queue row.
+  stage = "ai_classification";
+  const review = await classifyCandidateWithAI(
+    candidate.message_text,
+    source[0].city || null,
+    knownAreas,
+    env.AI
+  );
+  if (!review) throw new Error("AI classification unavailable or returned invalid output");
 
   // For a clearly local trip, a single supported city explicitly named in the
   // message is authoritative for both endpoints. This prevents the model from
