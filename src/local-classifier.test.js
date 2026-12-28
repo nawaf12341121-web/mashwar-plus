@@ -117,9 +117,30 @@ test("uses city context for monthly neighborhood routes", () => {
   assert.equal(result.to_city, "الدمام");
 });
 
-test("rejects a customer message with no stated origin", () => {
+test("accepts a clear customer request without an origin or destination", () => {
   const result = classifyCandidateLocal("احتاج سائق يوصلني للمدرسة");
-  assert.equal(result.is_clear_customer_request, false);
+  assert.equal(result.is_clear_customer_request, true);
+  assert.equal(result.from_area, null);
+  assert.equal(result.from_city, null);
+  assert.equal(result.to_area, null);
+  assert.equal(result.to_city, null);
+});
+
+test("accepts a monthly delivery request without locations for all-area delivery", () => {
+  const result = classifyCandidateLocal("ابي توصيل التزام شهري");
+  assert.equal(result.is_clear_customer_request, true);
+  assert.equal(result.trip_type, "monthly");
+  assert.equal(result.from_area, null);
+  assert.equal(result.to_area, null);
+  assert.equal(result.from_city, null);
+  assert.equal(result.to_city, null);
+});
+
+test("routes a customer request to its mentioned city even without a route", () => {
+  const result = classifyCandidateLocal("ابي توصيل شهري في الدمام");
+  assert.equal(result.is_clear_customer_request, true);
+  assert.equal(result.from_city, "الدمام");
+  assert.equal(result.from_city_source, "message_context");
 });
 
 test("rejects a driver availability advertisement and identifies it as an offer", () => {
