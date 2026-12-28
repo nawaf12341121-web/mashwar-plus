@@ -9,7 +9,8 @@
   },
   "scripts": {
     "start": "node src/index.js",
-    "session:generate": "node scripts/generate-session.js"
+    "session:generate": "node scripts/generate-session.js",
+    "test": "node --test src/*.test.js"
   },
   "dependencies": {
     "teleproto": "1.236.0"
