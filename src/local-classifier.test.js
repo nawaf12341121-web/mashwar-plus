@@ -329,7 +329,9 @@ test("recognizes a customer asking for airport pickup with origin stated later",
   assert.equal(result.from_area, "حي طيبه");
 });
 
-test("does not mistake the phrase who can take me for an origin location", () => {
+test("accepts a clear destination-only customer request without inventing an origin", () => {
   const result = classifyCandidateLocal("من يوصلني الهاف مون");
-  assert.equal(result.is_clear_customer_request, false);
+  assert.equal(result.is_clear_customer_request, true);
+  assert.equal(result.from_area, null);
+  assert.equal(result.from_city, null);
 });
