@@ -123,20 +123,7 @@ function toIsoDate(unixSeconds) {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
-// Broad candidate filter: do not require a perfectly phrased customer request here.
-// Telegram group posts are informal; the Worker performs the stricter final classification.
-const TRIP_CANDIDATE_HINT = /(مشوار|مشاوير|توصيل|سواق|سائق|سايق|يوصل|توصل|مواصلات|سيارة|سياره|نقل|دوام|مدرسة|مدرسه|جامعة|جامعه|مطلوب|احتاج|أحتاج|ابي|أبي|ابغى|أبغى|محتاج|محتاجه|من\s.{2,80}\s(?:إلى|الى|لل|ل)\s.{2,80})/i;
-
-
-function classifyTripRequest(messageText) {
-  const text = String(messageText || "").replace(/\s+/g, " ").trim();
-  if (!text) return { accepted: false, reason: "empty" };
-  if (text.length < 6) return { accepted: false, reason: "too_short" };
-  if (TRIP_CANDIDATE_HINT.test(text)) {
-    return { accepted: true, reason: "broad_trip_candidate" };
-  }
-  return { accepted: false, reason: "no_trip_candidate_signal" };
-}
+import { classifyTripRequest } from "./trip-filter.js";
 
 // Resolve the sender from Telegram's structured fromId peer, never from message.id.
 // Anonymous/channel-signed posts and unresolved identities are rejected (fail closed).
