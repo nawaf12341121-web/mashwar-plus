@@ -264,7 +264,6 @@ async function reviewAndStoreTrip(candidate, env, ctx) {
     review.is_driver_or_service_ad !== false ||
     !Number.isFinite(confidence) ||
     confidence < 0.75 ||
-    !review.from_area ||
     (review.from_city !== null && !CITIES.includes(review.from_city))
   ) {
     return { accepted: false, reason: "not_a_clear_confirmed_trip" };
@@ -292,8 +291,7 @@ async function reviewAndStoreTrip(candidate, env, ctx) {
           aiReview &&
           aiReview.is_clear_customer_request === true &&
           aiReview.is_driver_or_service_ad === false &&
-          Number(aiReview.confidence) >= 0.75 &&
-          aiReview.from_area
+          Number(aiReview.confidence) >= 0.75
         );
         const reason = classification === "customer_request"
           ? (acceptedByAI ? "طلب عميل واضح" : "طلب عميل لكن البيانات أو الثقة غير كافية")

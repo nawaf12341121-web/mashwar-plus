@@ -170,7 +170,10 @@ export function classifyCandidateLocal(messageText, sourceCity = null, knownArea
       fromSource = "explicit";
     }
   }
-  if (!from) return rejectResult(false);
+  if (!from && messageCities.length === 1) {
+    fromCity = messageCities[0];
+    fromSource = "message_context";
+  }
   if (fromCity && !CITIES.includes(fromCity)) fromCity = null;
 
   const tripType = /(شهري|التزام شهري|طلب توصيل شهري)/.test(value)

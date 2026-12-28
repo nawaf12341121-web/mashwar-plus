@@ -20,7 +20,7 @@ const cases = [
   ["driver availability", "متواجد بالدمام ضاحية الملك فهد ويتوجه الجبيل بعد نص ساعة", false],
   ["property advertisement", "شقة للايجار في حي الشراع ثلاث غرف وصالة", false],
   ["unknown neighborhoods remain eligible for all-areas captains", "ابي سواق من حي الشراع الى حي الشعلة", true, null, null],
-  ["incomplete one-way request", "ادور سايق يوديني التميمي جنب النخيل مول الدمام الساعة 4:40 الصباح شهري روحه فقط", false]
+  ["destination-only monthly request", "ادور سايق يوديني التميمي جنب النخيل مول الدمام الساعة 4:40 الصباح شهري روحه فقط", true, "الدمام", null]
 ];
 
 let passed = 0;
