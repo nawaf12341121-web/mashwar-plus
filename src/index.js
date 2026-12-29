@@ -228,16 +228,43 @@ async function reviewAndStoreTrip(candidate, env, ctx) {
     const contactUrl = buildContactUrl({ username, phone, userId: candidate.sender_telegram_user_id });
 
     stage = "ai_classification";
-    if (!env.AI || typeof env.AI.run !== "function") {
-      throw new Error("Workers AI binding AI is unavailable");
+    let aiReview;
+    try {
+      if (!env.AI || typeof env.AI.run !== "function") {
+        throw new Error("Workers AI binding AI is unavailable");
+      }
+      aiReview = await classifyCandidateWithAI(
+        candidate.message_text,
+        source[0].city || null,
+        knownAreas,
+        env.AI
+      );
+    } catch (aiError) {
+      const detail = String(aiError?.message || aiError)
+        .replace(/sb_secret_[A-Za-z0-9_]+/g, "[redacted]")
+        .slice(0, 180);
+      try {
+        await db("ai_review_logs?on_conflict=telegram_chat_id,telegram_message_id", env, {
+          method: "POST",
+          prefer: "resolution=merge-duplicates,return=minimal",
+          body: JSON.stringify([{
+            source_id: candidate.source_id,
+            telegram_chat_id: candidate.telegram_chat_id,
+            telegram_message_id: candidate.telegram_message_id,
+            message_text: candidate.message_text,
+            model_name: "@cf/zai-org/glm-4.7-flash",
+            ai_status: "failed",
+            ai_classification: "unclear",
+            accepted_by_ai: null,
+            reason: "تعذر فحص الرسالة بسبب خطأ في خدمة الذكاء الاصطناعي",
+            error_message: detail
+          }])
+        });
+      } catch (logError) {
+        console.error("ai_failure_log_write_failed", String(logError?.message || logError).slice(0, 160));
+      }
+      throw aiError;
     }
-
-    const aiReview = await classifyCandidateWithAI(
-      candidate.message_text,
-      source[0].city || null,
-      knownAreas,
-      env.AI
-    );
     const classification = aiReview?.ai_classification || "unclear";
     const confidence = Number(aiReview?.confidence);
     const acceptedByAI = Boolean(
