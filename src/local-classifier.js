@@ -361,8 +361,9 @@ export async function classifyCandidateWithAI(messageText, sourceCity = null, kn
     : toCity && fromCity === toCity ? "within_city" : toCity ? "between_cities" : "unknown";
 
   const isOutOfScopeOrigin = Boolean(
-    fromCity && !CITIES.some(city => normalizeTripText(city) === normalizeTripText(fromCity)) &&
-    ["between_cities", "within_city"].includes(data.trip_type)
+    fromCity &&
+    !CITIES.some(city => normalizeTripText(city) === normalizeTripText(fromCity)) &&
+    (toCity || ["between_cities", "within_city"].includes(data.trip_type))
   );
 
   return {
