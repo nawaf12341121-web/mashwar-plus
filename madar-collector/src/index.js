@@ -33,7 +33,7 @@ const configuredSupabaseUrl = new URL(process.env.SUPABASE_URL);
 const supabaseUrl = `${configuredSupabaseUrl.protocol}//${configuredSupabaseUrl.host}`;
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const refreshMs = Math.max(30_000, Number(process.env.SOURCE_REFRESH_MS || 60_000));
-const maxChars = Math.max(500, Math.min(10_000, Number(process.env.MAX_MESSAGE_CHARS || 10_000)));
+const maxChars = Math.max(500, Math.min(20_000, Number(process.env.MAX_MESSAGE_CHARS || 10_000)));
 
 let approvedSources = new Map();
 let pendingSources = new Map();
@@ -123,7 +123,7 @@ function toIsoDate(unixSeconds) {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
-import { validateMessageForAI } from "./trip-filter.js";
+import { classifyTripRequest } from "./trip-filter.js";
 
 // Resolve the sender from Telegram's structured fromId peer, never from message.id.
 // Anonymous/channel-signed posts and unresolved identities are rejected (fail closed).
@@ -206,12 +206,12 @@ async function saveIncomingMessage(event) {
   if (!Number.isSafeInteger(messageId) || messageId <= 0) return;
 
 
-  const gate = validateMessageForAI(text, maxChars);
-  if (!gate.accepted) {
-    log("message_ignored_before_ai", {
+  const classification = classifyTripRequest(text);
+  if (!classification.accepted) {
+    log("message_ignored_by_filter", {
       chat_id: chatId,
       message_id: messageId,
-      reason: gate.reason
+      reason: classification.reason
     });
     return;
   }
