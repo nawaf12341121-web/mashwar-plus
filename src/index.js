@@ -260,11 +260,15 @@ async function reviewAndStoreTrip(candidate, env, ctx) {
             : "الرسالة غير واضحة أو لا توجد قرائن كافية لتحديد النية";
 
     const usage = aiReview?.ai_usage || {};
-    const promptTokens = Number.isFinite(Number(usage.prompt_tokens)) ? Number(usage.prompt_tokens) : null;
-    const completionTokens = Number.isFinite(Number(usage.completion_tokens)) ? Number(usage.completion_tokens) : null;
-    const totalTokens = Number.isFinite(Number(usage.total_tokens))
-      ? Number(usage.total_tokens)
-      : (promptTokens !== null && completionTokens !== null ? promptTokens + completionTokens : null);
+    const promptTokens = usage.prompt_tokens === null || usage.prompt_tokens === undefined
+      ? null
+      : (Number.isFinite(Number(usage.prompt_tokens)) ? Number(usage.prompt_tokens) : null);
+    const completionTokens = usage.completion_tokens === null || usage.completion_tokens === undefined
+      ? null
+      : (Number.isFinite(Number(usage.completion_tokens)) ? Number(usage.completion_tokens) : null);
+    const totalTokens = usage.total_tokens === null || usage.total_tokens === undefined
+      ? (promptTokens !== null && completionTokens !== null ? promptTokens + completionTokens : null)
+      : (Number.isFinite(Number(usage.total_tokens)) ? Number(usage.total_tokens) : null);
 
     let estimatedCost = null;
     const inputRate = Number(env.AI_COST_PER_1K_INPUT_USD);
