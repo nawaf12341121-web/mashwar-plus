@@ -291,10 +291,13 @@ async function reviewAndStoreTrip(candidate, env, ctx) {
           aiReview &&
           aiReview.is_clear_customer_request === true &&
           aiReview.is_driver_or_service_ad === false &&
+          aiReview.is_within_scope !== false &&
           Number(aiReview.confidence) >= 0.75
         );
         const reason = classification === "customer_request"
-          ? (acceptedByAI ? "طلب عميل واضح" : "طلب عميل لكن البيانات أو الثقة غير كافية")
+          ? (aiReview?.is_within_scope === false
+            ? "طلب مشوار لكن مدينة الانطلاق خارج نطاق مشوار بلس"
+            : acceptedByAI ? "طلب عميل واضح" : "طلب عميل لكن البيانات أو الثقة غير كافية")
           : classification === "driver_offer" ? "إعلان أو عرض خدمة من كابتن"
           : classification === "unrelated" ? "رسالة خارج نطاق المشاوير والتوصيل"
           : "الرسالة غير واضحة أو لم يستطع النموذج تحديد المقصود";
