@@ -1,4 +1,4 @@
-import { classifyCandidateLocal, classifyCandidateWithAI } from "./local-classifier.js";
+import { classifyCandidateWithAI } from "./local-classifier.js";
 import { buildContactUrl, getContactButton, cleanOutgoingTripText, inspectForwardedMessage } from "./contact-links.js";
 
 const CITIES = ["الدمام", "الخبر", "الظهران", "القطيف", "سيهات", "صفوى", "رأس تنورة", "الجبيل", "الأحساء"];
@@ -210,213 +210,210 @@ function validCandidate(c) {
 async function reviewAndStoreTrip(candidate, env, ctx) {
   let stage = "candidate_validation";
   try {
-  if (!validCandidate(candidate)) return { accepted: false, reason: "invalid_candidate" };
+    if (!validCandidate(candidate)) return { accepted: false, reason: "invalid_candidate" };
 
-  stage = "source_lookup";
-  const source = await db(
-    `sources?id=eq.${encodeURIComponent(candidate.source_id)}&is_enabled=eq.true&permission_status=eq.approved&select=id,telegram_chat_id,city&limit=1`,
-    env
-  );
-  if (!source.length || String(source[0].telegram_chat_id) !== String(candidate.telegram_chat_id)) {
-    return { accepted: false, reason: "source_not_approved_or_chat_mismatch" };
-  }
-
-  stage = "area_lookup";
-  const knownAreas = await db("areas?is_active=eq.true&select=name,city", env);
-  const username = String(candidate.sender_username || "").trim();
-  const phone = extractSaudiMobile(candidate.message_text);
-  const contactUrl = buildContactUrl({ username, phone, userId: candidate.sender_telegram_user_id });
-  stage = "local_classification";
-  const review = classifyCandidateLocal(candidate.message_text, source[0].city || null, knownAreas);
-
-  // For a clearly local trip, a single supported city explicitly named in the
-  // message is authoritative for both endpoints. This prevents the model from
-  // hallucinating a different city for an unnamed neighborhood such as
-  // "العزيزية" when the destination names the city.
-  if (review.trip_type === "within_city") {
-    const explicitCities = CITIES.filter(city => candidate.message_text.includes(city));
-    if (explicitCities.length === 1) {
-      review.from_city = explicitCities[0];
-      review.to_city = explicitCities[0];
-      review.from_city_source = "inferred";
-      review.to_city_source = "explicit";
+    stage = "source_lookup";
+    const source = await db(
+      `sources?id=eq.${encodeURIComponent(candidate.source_id)}&is_enabled=eq.true&permission_status=eq.approved&select=id,telegram_chat_id,city&limit=1`,
+      env
+    );
+    if (!source.length || String(source[0].telegram_chat_id) !== String(candidate.telegram_chat_id)) {
+      return { accepted: false, reason: "source_not_approved_or_chat_mismatch" };
     }
-  }
 
-  // Resolve a missing or contradictory inferred city for clearly local trips.
-  if (review.trip_type === "within_city") {
+    stage = "area_lookup";
+    const knownAreas = await db("areas?is_active=eq.true&select=name,city", env);
+    const username = String(candidate.sender_username || "").trim();
+    const phone = extractSaudiMobile(candidate.message_text);
+    const contactUrl = buildContactUrl({ username, phone, userId: candidate.sender_telegram_user_id });
+
+    stage = "ai_classification";
+    if (!env.AI || typeof env.AI.run !== "function") {
+      throw new Error("Workers AI binding AI is unavailable");
+    }
+
+    const aiReview = await classifyCandidateWithAI(
+      candidate.message_text,
+      source[0].city || null,
+      knownAreas,
+      env.AI
+    );
+    const classification = aiReview?.ai_classification || "unclear";
+    const confidence = Number(aiReview?.confidence);
+    const acceptedByAI = Boolean(
+      aiReview &&
+      classification === "customer_request" &&
+      aiReview.is_clear_customer_request === true &&
+      aiReview.is_driver_or_service_ad === false &&
+      Number.isFinite(confidence) &&
+      confidence >= 0.75
+    );
+
+    const reason = !aiReview
+      ? "لم يرجع الذكاء الاصطناعي نتيجة قابلة للاستخدام"
+      : classification === "customer_request"
+        ? (acceptedByAI ? "طلب عميل واضح" : "طلب عميل لكن مستوى الثقة أقل من الحد المعتمد")
+        : classification === "driver_offer"
+          ? "إعلان أو عرض خدمة من كابتن"
+          : classification === "unrelated"
+            ? "رسالة خارج نطاق المشاوير والتوصيل"
+            : "الرسالة غير واضحة أو لا توجد قرائن كافية لتحديد النية";
+
+    const usage = aiReview?.ai_usage || {};
+    const promptTokens = Number.isFinite(Number(usage.prompt_tokens)) ? Number(usage.prompt_tokens) : null;
+    const completionTokens = Number.isFinite(Number(usage.completion_tokens)) ? Number(usage.completion_tokens) : null;
+    const totalTokens = Number.isFinite(Number(usage.total_tokens))
+      ? Number(usage.total_tokens)
+      : (promptTokens !== null && completionTokens !== null ? promptTokens + completionTokens : null);
+
+    let estimatedCost = null;
+    const inputRate = Number(env.AI_COST_PER_1K_INPUT_USD);
+    const outputRate = Number(env.AI_COST_PER_1K_OUTPUT_USD);
     if (
-      review.from_city_source === "inferred" &&
-      review.to_city_source === "explicit" &&
-      CITIES.includes(review.to_city)
-    ) review.from_city = review.to_city;
+      promptTokens !== null && completionTokens !== null &&
+      Number.isFinite(inputRate) && inputRate >= 0 &&
+      Number.isFinite(outputRate) && outputRate >= 0
+    ) {
+      estimatedCost = (promptTokens * inputRate + completionTokens * outputRate) / 1000;
+    }
 
-    if (
-      review.to_city_source === "inferred" &&
-      review.from_city_source === "explicit" &&
-      CITIES.includes(review.from_city)
-    ) review.to_city = review.from_city;
-  }
-  const confidence = Number(review.confidence);
-
-  if (
-    review.is_clear_customer_request !== true ||
-    review.is_driver_or_service_ad !== false ||
-    !Number.isFinite(confidence) ||
-    confidence < 0.75 ||
-    (review.from_city !== null && !CITIES.includes(review.from_city))
-  ) {
-    return { accepted: false, reason: "not_a_clear_confirmed_trip" };
-  }
-
-  // Shadow-only AI review: persist the result for admin visibility; never affect trip acceptance or delivery.
-  if (env.AI && typeof env.AI.run === "function" && ctx?.waitUntil) {
-    ctx.waitUntil((async () => {
-      const baseLog = {
+    stage = "ai_review_log_write";
+    await db("ai_review_logs?on_conflict=telegram_chat_id,telegram_message_id", env, {
+      method: "POST",
+      prefer: "resolution=merge-duplicates,return=minimal",
+      body: JSON.stringify([{
         source_id: candidate.source_id,
         telegram_chat_id: candidate.telegram_chat_id,
         telegram_message_id: candidate.telegram_message_id,
         message_text: candidate.message_text,
-        model_name: "@cf/zai-org/glm-4.7-flash"
+        model_name: "@cf/zai-org/glm-4.7-flash",
+        ai_status: aiReview ? "completed" : "invalid_output",
+        ai_classification: aiReview ? classification : "unclear",
+        accepted_by_ai: aiReview ? acceptedByAI : null,
+        reason,
+        confidence: aiReview?.confidence ?? null,
+        from_city: aiReview?.from_city ?? null,
+        from_area: aiReview?.from_area ?? null,
+        to_city: aiReview?.to_city ?? null,
+        to_area: aiReview?.to_area ?? null,
+        trip_type: aiReview?.trip_type ?? null,
+        prompt_tokens: promptTokens,
+        completion_tokens: completionTokens,
+        total_tokens: totalTokens,
+        estimated_cost_usd: estimatedCost
+      }])
+    });
+
+    try {
+      await checkAiUsageAlerts(env);
+    } catch (alertError) {
+      console.warn("ai_usage_alert_check_failed", String(alertError?.message || alertError).slice(0, 140));
+    }
+
+    console.log("ai_review_decision", JSON.stringify({
+      status: aiReview ? "completed" : "invalid_output",
+      classification,
+      accepted_by_ai: acceptedByAI,
+      confidence: aiReview?.confidence ?? null,
+      prompt_tokens: promptTokens,
+      completion_tokens: completionTokens,
+      total_tokens: totalTokens
+    }));
+
+    if (!acceptedByAI) {
+      stage = "rejected_message_write";
+      const storedClassification = classification === "driver_offer"
+        ? "captain_offer"
+        : classification === "unrelated"
+          ? "irrelevant"
+          : "uncertain";
+      await db("incoming_messages?on_conflict=telegram_chat_id,telegram_message_id", env, {
+        method: "POST",
+        prefer: "resolution=merge-duplicates,return=minimal",
+        body: JSON.stringify([{
+          source_id: candidate.source_id,
+          telegram_message_id: candidate.telegram_message_id,
+          telegram_chat_id: candidate.telegram_chat_id,
+          sender_telegram_user_id: candidate.sender_telegram_user_id,
+          sender_username: username || null,
+          message_text: candidate.message_text,
+          message_date: candidate.message_date || null,
+          classification: storedClassification,
+          processing_status: aiReview ? "ignored" : "failed"
+        }])
+      });
+      return {
+        accepted: false,
+        reason: aiReview ? reason : "ai_invalid_output",
+        classification,
+        confidence: aiReview?.confidence ?? null
       };
-      try {
-        const aiReview = await classifyCandidateWithAI(
-          candidate.message_text,
-          source[0].city || null,
-          knownAreas,
-          env.AI
-        );
-        const classification = aiReview?.ai_classification || "unclear";
-        const acceptedByAI = Boolean(
-          aiReview &&
-          aiReview.is_clear_customer_request === true &&
-          aiReview.is_driver_or_service_ad === false &&
-          Number(aiReview.confidence) >= 0.75
-        );
-        const reason = classification === "customer_request"
-          ? (acceptedByAI ? "طلب عميل واضح" : "طلب عميل لكن البيانات أو الثقة غير كافية")
-          : classification === "driver_offer" ? "إعلان أو عرض خدمة من كابتن"
-          : classification === "unrelated" ? "رسالة خارج نطاق المشاوير والتوصيل"
-          : "الرسالة غير واضحة أو لم يستطع النموذج تحديد المقصود";
-        const usage = aiReview?.ai_usage || {};
-        const promptTokens = Number.isFinite(Number(usage.prompt_tokens)) ? Number(usage.prompt_tokens) : null;
-        const completionTokens = Number.isFinite(Number(usage.completion_tokens)) ? Number(usage.completion_tokens) : null;
-        const totalTokens = Number.isFinite(Number(usage.total_tokens))
-          ? Number(usage.total_tokens)
-          : (promptTokens !== null && completionTokens !== null ? promptTokens + completionTokens : null);
-        let estimatedCost = null;
-        const inputRate = Number(env.AI_COST_PER_1K_INPUT_USD);
-        const outputRate = Number(env.AI_COST_PER_1K_OUTPUT_USD);
-        if (promptTokens !== null && completionTokens !== null &&
-            Number.isFinite(inputRate) && inputRate >= 0 &&
-            Number.isFinite(outputRate) && outputRate >= 0) {
-          estimatedCost = (promptTokens * inputRate + completionTokens * outputRate) / 1000;
-        }
-        await db("ai_review_logs?on_conflict=telegram_chat_id,telegram_message_id", env, {
-          method: "POST",
-          prefer: "resolution=merge-duplicates,return=minimal",
-          body: JSON.stringify([{
-            ...baseLog,
-            ai_status: aiReview ? "completed" : "invalid_output",
-            ai_classification: aiReview ? classification : "unclear",
-            accepted_by_ai: aiReview ? acceptedByAI : null,
-            reason: aiReview ? reason : "لم يرجع الذكاء الاصطناعي نتيجة قابلة للاستخدام",
-            confidence: aiReview?.confidence ?? null,
-            from_city: aiReview?.from_city ?? null,
-            from_area: aiReview?.from_area ?? null,
-            to_city: aiReview?.to_city ?? null,
-            to_area: aiReview?.to_area ?? null,
-            trip_type: aiReview?.trip_type ?? null,
-            prompt_tokens: promptTokens,
-            completion_tokens: completionTokens,
-            total_tokens: totalTokens,
-            estimated_cost_usd: estimatedCost
-          }])
-        });
-        try { await checkAiUsageAlerts(env); }
-        catch (alertError) {
-          console.warn("ai_usage_alert_check_failed", String(alertError?.message || alertError).slice(0, 140));
-        }
-        console.log("ai_shadow_review_result", JSON.stringify({
-          status: aiReview ? "completed" : "invalid_output",
-          classification, accepted_by_ai: acceptedByAI, confidence: aiReview?.confidence ?? null,
-          prompt_tokens: promptTokens, completion_tokens: completionTokens, total_tokens: totalTokens
-        }));
-      } catch (error) {
-        const detail = String(error?.message || error).slice(0, 180);
-        console.warn("ai_shadow_review_failed", detail);
-        try {
-          await db("ai_review_logs?on_conflict=telegram_chat_id,telegram_message_id", env, {
-            method: "POST",
-            prefer: "resolution=merge-duplicates,return=minimal",
-            body: JSON.stringify([{
-              ...baseLog, ai_status: "failed", ai_classification: "unclear",
-              accepted_by_ai: null, reason: "تعذر فحص الرسالة بسبب خطأ في خدمة الذكاء الاصطناعي",
-              error_message: detail
-            }])
-          });
-        } catch (storeError) {
-          console.error("ai_shadow_review_log_failed", String(storeError?.message || storeError).slice(0, 160));
-        }
-      }
-    })());
-  }
+    }
 
-  stage = "incoming_message_write";
-  const incoming = await db("incoming_messages?on_conflict=telegram_chat_id,telegram_message_id", env, {
-    method: "POST",
-    prefer: "resolution=ignore-duplicates,return=representation",
-    body: JSON.stringify([{
-      source_id: candidate.source_id,
-      telegram_message_id: candidate.telegram_message_id,
-      telegram_chat_id: candidate.telegram_chat_id,
-      sender_telegram_user_id: candidate.sender_telegram_user_id,
-      sender_username: username || null,
-      message_text: candidate.message_text,
-      message_date: candidate.message_date || null,
-      classification: "trip",
-      processing_status: "processed"
-    }])
-  });
+    stage = "incoming_message_write";
+    const incoming = await db("incoming_messages?on_conflict=telegram_chat_id,telegram_message_id", env, {
+      method: "POST",
+      prefer: "resolution=ignore-duplicates,return=representation",
+      body: JSON.stringify([{
+        source_id: candidate.source_id,
+        telegram_message_id: candidate.telegram_message_id,
+        telegram_chat_id: candidate.telegram_chat_id,
+        sender_telegram_user_id: candidate.sender_telegram_user_id,
+        sender_username: username || null,
+        message_text: candidate.message_text,
+        message_date: candidate.message_date || null,
+        classification: "trip",
+        processing_status: "processed"
+      }])
+    });
 
-  let incomingId = incoming[0]?.id;
-  if (!incomingId) {
-    stage = "incoming_message_lookup";
-    const existing = await db(
-      `incoming_messages?telegram_chat_id=eq.${candidate.telegram_chat_id}&telegram_message_id=eq.${candidate.telegram_message_id}&select=id&limit=1`,
+    let incomingId = incoming[0]?.id;
+    if (!incomingId) {
+      stage = "incoming_message_lookup";
+      const existing = await db(
+        `incoming_messages?telegram_chat_id=eq.${candidate.telegram_chat_id}&telegram_message_id=eq.${candidate.telegram_message_id}&select=id&limit=1`,
+        env
+      );
+      incomingId = existing[0]?.id;
+    }
+    if (!incomingId) throw new Error("Could not resolve stored incoming message");
+
+    stage = "trip_write";
+    const allowedTripTypes = ["within_city", "between_cities", "monthly", "daily"];
+    const tripType = allowedTripTypes.includes(aiReview.trip_type) ? aiReview.trip_type : "unknown";
+    await db("trips?on_conflict=incoming_message_id", env, {
+      method: "POST",
+      prefer: "resolution=ignore-duplicates,return=minimal",
+      body: JSON.stringify([{
+        incoming_message_id: incomingId,
+        message_text: candidate.message_text,
+        from_city: CITIES.includes(aiReview.from_city) ? aiReview.from_city : null,
+        from_area: aiReview.from_area || null,
+        to_city: CITIES.includes(aiReview.to_city) ? aiReview.to_city : null,
+        to_area: aiReview.to_area || null,
+        trip_type: tripType,
+        contact_user_id: candidate.sender_telegram_user_id,
+        contact_username: username || null,
+        contact_url: contactUrl,
+        contact_available: Boolean(contactUrl),
+        status: "active"
+      }])
+    });
+
+    stage = "trip_readback";
+    const trips = await db(
+      `trips?incoming_message_id=eq.${incomingId}&select=id,from_city,to_city,trip_type,contact_url&limit=1`,
       env
     );
-    incomingId = existing[0]?.id;
-  }
-  if (!incomingId) throw new Error("Could not resolve stored incoming message");
+    if (!trips[0]) throw new Error("Trip row was not created");
 
-  stage = "trip_write";
-  await db("trips?on_conflict=incoming_message_id", env, {
-    method: "POST",
-    prefer: "resolution=ignore-duplicates,return=minimal",
-    body: JSON.stringify([{
-      incoming_message_id: incomingId,
-      message_text: candidate.message_text,
-      from_city: review.from_city,
-      from_area: review.from_area || null,
-      to_city: CITIES.includes(review.to_city) ? review.to_city : null,
-      to_area: review.to_area || null,
-      trip_type: review.trip_type || "unknown",
-      contact_user_id: candidate.sender_telegram_user_id,
-      contact_username: username || null,
-      contact_url: contactUrl,
-      contact_available: Boolean(contactUrl),
-      status: "active"
-    }])
-  });
-
-  stage = "trip_readback";
-  const trips = await db(`trips?incoming_message_id=eq.${incomingId}&select=id,from_city,to_city,trip_type,contact_url&limit=1`, env);
-  if (!trips[0]) throw new Error("Trip row was not created");
-  const deliveryEnabled = env.DELIVERY_ENABLED === "true" && env.DELIVERY_APPROVED === "true";
-  // Captain delivery is triggered only after Madar forwards the original Telegram
-  // message back to this bot. This keeps the forwarded source and delivery in one flow.
-  return { accepted: true, trip_id: trips[0].id, delivery_enabled: deliveryEnabled, awaiting_forward: true };
+    const deliveryEnabled = env.DELIVERY_ENABLED === "true" && env.DELIVERY_APPROVED === "true";
+    return {
+      accepted: true,
+      trip_id: trips[0].id,
+      delivery_enabled: deliveryEnabled,
+      awaiting_forward: true
+    };
   } catch (error) {
     const detail = String(error?.message || error).slice(0, 240);
     console.error("trip_review_stage_failed", JSON.stringify({ stage, error: detail }));
@@ -425,7 +422,6 @@ async function reviewAndStoreTrip(candidate, env, ctx) {
     throw tagged;
   }
 }
-
 async function deliverTrip(trip, messageText, env) {
   // Deliver to captains in either endpoint city, plus the all-areas audience.
   // Set removes duplicate cities for within-city trips.
