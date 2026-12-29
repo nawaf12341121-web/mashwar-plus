@@ -10,11 +10,23 @@ const positive = [
   "ابي سواق شهري لدوامي من الخبر للدمام",
   "من فاضي يوصلني",
   "مطلوب سائق، ويفضل معه سيارة ورخصة وإقامة سارية",
-  "أبي أنقل مكيف من بيتي إلى بيت ثاني"
+  "أبي أنقل مكيف من بيتي إلى بيت ثاني",
+  "🛑نموذج طلب توصيل شهري🛑 المدينة: الخبر، المنزل حي الشراع، الدوام حي الأمواج، من الأحد إلى الخميس",
+  "مطلوب توصيل شهري من الخبر إلى الدمام",
+  "مطلوب سائقة للتوصيل للمدرسة",
+  "من عنده وانيت ينقل أغراض",
+  "من عنده دينة لنقل عفش",
+  "أحتاج واحد ينقل أثاث من الخبر للدمام",
+  "أبي شخص معه سيارة نقل يشيل ثلاجة وغسالة",
+  "أحتاج مندوب يستلم أغراض من المحل ويوصلها",
+  "فيه أحد عنده دينا لنقل مجلس وكنب؟",
+  "أبي نقل دولاب وسرير من شقة لشقة",
+  "أحتاج توصيل ضروري اليوم",
+  "أبي رقم سواق"
 ];
 for (const message of positive) {
-  test("captures request: " + message.slice(0, 35), () => {
-    assert.equal(classifyTripRequest(message).accepted, true);
+  test("captures request: " + message.slice(0, 45), () => {
+    assert.equal(classifyTripRequest(message).accepted, true, classifyTripRequest(message).reason);
   });
 }
 
@@ -27,10 +39,13 @@ const negative = [
   "أنصحكم بمكتب توصيل يرسل سواقين محترمين",
   "أحتاج سباك يصلح تسريب المطبخ",
   "عندي مكيف أبي أنقله من غرفة لغرفة داخل البيت",
-  "السلام عليكم ورحمة الله وبركاته"
+  "السلام عليكم ورحمة الله وبركاته",
+  "محتاج أحد يساعدني بكرة",
+  "عندي دينا متوفر للنقل والتوصيل",
+  "سائق متوفر لتوصيل المشاوير"
 ];
 for (const message of negative) {
-  test("rejects unrelated/offer: " + message.slice(0, 35), () => {
-    assert.equal(classifyTripRequest(message).accepted, false);
+  test("rejects unrelated/offer: " + message.slice(0, 45), () => {
+    assert.equal(classifyTripRequest(message).accepted, false, classifyTripRequest(message).reason);
   });
 }
