@@ -29,6 +29,8 @@ jobs:
           node-version: "22"
       - name: Install dependencies
         run: npm install
+      - name: Run collector unit tests
+        run: npm test
       - name: Check collector JavaScript syntax
         run: node --check src/index.js
       - name: Verify Teleproto forwarding API
