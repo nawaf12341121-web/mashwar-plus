@@ -352,8 +352,15 @@ export async function classifyCandidateWithAI(messageText, sourceCity = null, kn
   }
 
   if (mentionedCities.length === 1) {
-    if (!fromCity && !groundedCity(data.from_city)) { fromCity = mentionedCities[0]; fromSource = "message_context"; }
-    if (groundedTo && !toCity && !groundedCity(data.to_city)) { toCity = mentionedCities[0]; toSource = "message_context"; }
+    // A destination-only mention must not be copied into the origin field.
+    if (!fromCity && !groundedCity(data.from_city) && !groundedTo && !toCity && !groundedCity(data.to_city)) {
+      fromCity = mentionedCities[0];
+      fromSource = "message_context";
+    }
+    if (groundedTo && !toCity && !groundedCity(data.to_city)) {
+      toCity = mentionedCities[0];
+      toSource = "message_context";
+    }
   }
 
   const tripType = ["monthly", "daily", "one_time", "within_city", "between_cities"].includes(data.trip_type)
