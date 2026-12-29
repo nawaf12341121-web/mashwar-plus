@@ -410,7 +410,7 @@ async function reviewAndStoreTrip(candidate, env, ctx) {
     if (!incomingId) throw new Error("Could not resolve stored incoming message");
 
     stage = "trip_write";
-    const allowedTripTypes = ["within_city", "between_cities", "monthly", "daily"];
+    const allowedTripTypes = ["within_city", "between_cities", "monthly", "daily", "one_time"];
     const tripType = allowedTripTypes.includes(aiReview.trip_type) ? aiReview.trip_type : "unknown";
     await db("trips?on_conflict=incoming_message_id", env, {
       method: "POST",
@@ -866,7 +866,7 @@ async function adminAiHome(chatId, env) {
       "\nإجمالي الرموز: " + (tokens || "غير متاح") +
       "\nالتكلفة المحسوبة: " + costLine +
       budgetLine + "\n" + balanceLine +
-      "\n\nملاحظة: AI يفحص فقط الرسائل التي اجتازت الفلتر المحلي. لا يغيّر قرار النشر حالياً.",
+      "\n\nملاحظة: AI يقرر قبول طلب العميل أو رفض الرسالة قبل إنشاء المشوار. توزيع المشاوير على الكباتن يبقى متوقفاً ما لم تُفعّل إعدادات التسليم المعتمدة.",
     reply_markup: { inline_keyboard: [
       [{ text: "📋 آخر الرسائل وسبب التصنيف", callback_data: "adm:ai:logs:0" }],
       [{ text: "تحديث", callback_data: "adm:ai" }],
