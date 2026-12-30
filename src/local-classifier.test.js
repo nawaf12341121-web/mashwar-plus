@@ -257,6 +257,39 @@ test("AI semantic review returns null when the AI binding is unavailable", async
 
 // AI review contract tests also run in the branch CI.
 
+test("AI semantic prompt includes real false-positive examples and contrasts them with customer requests", async () => {
+  let capturedSystemPrompt = "";
+  const ai = {
+    run: async (_model, input) => {
+      capturedSystemPrompt = input.messages.find(message => message.role === "system")?.content || "";
+      return {
+        response: {
+          classification: "driver_offer",
+          confidence: 0.95,
+          from_area: null,
+          to_area: null,
+          from_city: null,
+          to_city: null,
+          trip_type: "unknown"
+        }
+      };
+    }
+  };
+
+  await classifyCandidateWithAI(
+    "بمشي بعد شوي للمطار الدمام اللي محتاج توصيل معي او يبي الدمام يتواصل معي خاص",
+    null,
+    [],
+    ai
+  );
+
+  assert.match(capturedSystemPrompt, /بمشي بعد شوي للمطار الدمام اللي محتاج توصيل معي/);
+  assert.match(capturedSystemPrompt, /موجود بحي النور المحتاج مشوار مطار/);
+  assert.match(capturedSystemPrompt, /فاضي اللي محتاج توصيل بالخبر/);
+  assert.match(capturedSystemPrompt, /فيه أحد فاضي يوصلني بالخبر/);
+  assert.match(capturedSystemPrompt, /ابحث عن غرفه صغيره او غرفه سواق في حي الجسر/);
+});
+
 
 test("AI semantic review drops an invented destination area", async () => {
   const ai = {
