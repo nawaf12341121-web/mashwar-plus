@@ -287,6 +287,12 @@ test("AI semantic prompt includes real false-positive examples and contrasts the
   assert.match(capturedSystemPrompt, /موجود بحي النور المحتاج مشوار مطار/);
   assert.match(capturedSystemPrompt, /فاضي اللي محتاج توصيل بالخبر/);
   assert.match(capturedSystemPrompt, /فيه أحد فاضي يوصلني بالخبر/);
+  assert.match(capturedSystemPrompt, /محتاج توصيل للمطار/);
+  assert.match(capturedSystemPrompt, /محتاج سواق للدمام/);
+  assert.match(capturedSystemPrompt, /أبي أحد يوصلني للمطار/);
+  assert.match(capturedSystemPrompt, /من عنده دينا/);
+  assert.match(capturedSystemPrompt, /أحتاج مندوب/);
+  assert.match(capturedSystemPrompt, /لا ترفض طلب العميل ولا تحوّله إلى driver_offer لمجرد وجود كلمات محتاج أو توصيل أو المطار/);
   assert.match(capturedSystemPrompt, /ابحث عن غرفه صغيره او غرفه سواق في حي الجسر/);
 });
 
