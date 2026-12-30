@@ -71,6 +71,20 @@ for (const message of negative) {
   });
 }
 
+test("rejects every message containing Yemen country code", () => {
+  for (const message of [
+    "أحتاج مشوار من الخبر للدمام، تواصل واتساب +967123456789",
+    "تعال واتساب الحين فاضيه ابغا مشوار اتوصل معي وتساب هذا رمز الدوله 00967 123456789",
+    "رقمي +9 6 7 123456789"
+  ]) {
+    assert.deepEqual(classifyTripRequest(message), { accepted: false, reason: "excluded_yemen_country_code" });
+  }
+});
+
+test("does not block a Saudi country code", () => {
+  assert.equal(classifyTripRequest("أحتاج مشوار من الخبر للدمام تواصل +966501234567").accepted, true);
+});
+
 test("does not reject a very short explicit request solely for length", () => {
   assert.equal(classifyTripRequest("من عنده دينا؟").accepted, true);
 });

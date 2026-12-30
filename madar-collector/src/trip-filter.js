@@ -17,9 +17,13 @@ const INTERNAL_MOVE = /(?:من غرفة إلى غرفة|من غرفه الى غ�
 const OUT_OF_SCOPE_SERVICE = /(?:سباك|سباكة|سباكه|كهربائي|كهرباء|نجار|نجارة|نجاره|مكافحة حشرات|تنظيف منازل|تنظيف خزانات|صيانة مكيف|تصليح مكيف|غسيل سيارات|حلاق|مدرس خصوصي|معلم خصوصي)/i;
 const SALE_OR_RENT = /(?:للبيع|بيع\s*مستعمل|حراج|سوم|السوم|للايجار|للإيجار|إيجار\s*سيارة|ايجار\s*سياره|سيارة\s*للبيع|سياره\s*للبيع)/i;
 
+// Block every message carrying Yemen's international calling code before any other local filtering.
+const YEMEN_COUNTRY_CODE = /(?:\+|00)\s*9[\s().-]*6[\s().-]*7/;
+
 export function classifyTripRequest(messageText) {
   const text = String(messageText || "").replace(/[\u064B-\u065F\u0670]/g, "").replace(/([ء-ي])\1+/g, "$1").replace(/\s+/g, " ").trim();
   if (!text) return { accepted: false, reason: "empty" };
+  if (YEMEN_COUNTRY_CODE.test(text)) return { accepted: false, reason: "excluded_yemen_country_code" };
   if (/فزعة/.test(text)) return { accepted: false, reason: "excluded_fazah" };
   if (INTERNAL_MOVE.test(text)) return { accepted: false, reason: "internal_house_move" };
   if (JOB_POST.test(text)) return { accepted: false, reason: "job_post" };
