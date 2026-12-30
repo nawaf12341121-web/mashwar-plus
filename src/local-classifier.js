@@ -22,6 +22,24 @@ export function normalizeTripText(input) {
     .trim()
     .toLowerCase();
 }
+ 
+function containsNormalizedPhrase(text, phrase) {
+  const normalizedText = normalizeTripText(text);
+  const normalizedPhrase = normalizeTripText(phrase);
+  return Boolean(normalizedText && normalizedPhrase &&
+    (" " + normalizedText + " ").includes(" " + normalizedPhrase + " "));
+}
+
+function getGroundedOriginCityText(messageText, cityText) {
+  const normalizedCity = normalizeTripText(cityText);
+  const normalizedMessage = normalizeTripText(messageText);
+  if (normalizedCity.length < 2) return "";
+  // Only a city on the origin side of an explicit route can trigger
+  // an outside-coverage rejection; destination mentions do not count.
+  const route = normalizedMessage.match(/(?:^|\\s)من\\s+(.+?)\\s+(?:الى|الي|لل|ل(?=[ء-ي]))\\s*(?:ال)?(.+)$/);
+  if (!route) return "";
+  return containsNormalizedPhrase(route[1], normalizedCity) ? String(cityText).trim() : "";
+}
 
 function cityMatches(value) {
   const found = [];
@@ -209,10 +227,12 @@ export async function classifyCandidateWithAI(messageText, sourceCity = null, kn
   const relevantAreas = (Array.isArray(knownAreas) ? knownAreas : [])
     .filter(area => {
       const name = normalizeTripText(area?.name);
-      const shortName = name.replace(/^حي\s+/, "");
-      return name && (normalizedMessage.includes(name) || (shortName.length >= 3 && normalizedMessage.includes(shortName)));
+      const shortName = name.replace(/^حي\\s+/, "");
+      return name && (
+        containsNormalizedPhrase(normalizedMessage, name) ||
+        (shortName.length >= 3 && containsNormalizedPhrase(normalizedMessage, shortName))
+      );
     })
-    .slice(0, 20)
     .map(area => ({ name: String(area.name), city: String(area.city || "") }));
 
   const systemPrompt = [
@@ -329,9 +349,7 @@ export async function classifyCandidateWithAI(messageText, sourceCity = null, kn
 
   const originCoverage = ["covered", "outside", "unknown"].includes(data.origin_coverage) ? data.origin_coverage : "unknown";
   const originCityText = typeof data.origin_city_text === "string" ? data.origin_city_text.trim() : "";
-  const normalizedOriginCityText = normalizeTripText(originCityText);
-  const groundedOriginCityText = normalizedOriginCityText.length >= 2 && normalizedMessage.includes(normalizedOriginCityText) ? originCityText : "";
-  const verifiedOriginCoverage = originCoverage === "outside" && groundedOriginCityText ? "outside" : originCoverage === "covered" ? "covered" : "unknown";
+  const groundedOriginCityText = getGroundedOriginCityText(messageText, originCityText);
   const from = typeof data.from_area === "string" ? data.from_area.trim() : "";
   const to = typeof data.to_area === "string" ? data.to_area.trim() : "";
   const normalizedFrom = normalizeTripText(from);
@@ -353,6 +371,15 @@ export async function classifyCandidateWithAI(messageText, sourceCity = null, kn
     fromCity = fromAreaMatch.city;
     fromSource = "area";
   }
+  // The existing neighborhood table is authoritative for covered origins.
+  // This overrides an AI mistake that labels a destination city as the origin.
+  const verifiedOriginCoverage =
+    (fromAreaMatch && CITIES.includes(fromAreaMatch.city)) ||
+    (fromCity && CITIES.includes(fromCity))
+      ? "covered"
+      : originCoverage === "outside" && groundedOriginCityText
+        ? "outside"
+        : "unknown";
   if (toAreaMatch) {
     toCity = toAreaMatch.city;
     toSource = "area";
