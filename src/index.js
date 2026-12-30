@@ -1,5 +1,6 @@
 import { classifyCandidateWithAI } from "./local-classifier.js";
 import { buildContactUrl, getContactButton, cleanOutgoingTripText, inspectForwardedMessage } from "./contact-links.js";
+import { buildRecentExactMessageTripsPath, findFirstExactMessageTrip, isDuplicateExactMessageTrip } from "./message-dedupe.js";
 
 const CITIES = ["الدمام", "الخبر", "الظهران", "القطيف", "سيهات", "صفوى", "رأس تنورة", "الجبيل", "الأحساء"];
 const ALL_CITIES = "جميع المناطق أدناه";
@@ -596,6 +597,39 @@ async function publishForwardedTrip(chatId, tripId, forwardedMessage, env) {
     return telegram("sendMessage", {
       chat_id: chatId,
       text: "هوية صاحب الرسالة المحوّلة لا تطابق سجل المشوار. لم يتم التوزيع."
+    }, env);
+  }
+
+  // Suppress only byte-for-byte identical message text that already reached
+  // the bot within the previous five minutes. Different wording/details remain
+  // independent trips. This check is deliberately at publication time so it
+  // cannot block AI review or prevent Madar from retaining the original input.
+  const exactMessageText = String(incoming.message_text || "");
+  const duplicateWindowStart = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+  let recentExactTrips = null;
+  try {
+    recentExactTrips = await db(
+      buildRecentExactMessageTripsPath(exactMessageText, duplicateWindowStart),
+      env
+    );
+  } catch (dedupeError) {
+    // Fail open: a duplicate-check outage must not block a legitimate customer request.
+    console.warn("trip_duplicate_check_failed_fail_open", JSON.stringify({
+      trip_id: trip.id,
+      error: String(dedupeError?.message || dedupeError).slice(0, 140)
+    }));
+  }
+
+  const firstExactTrip = findFirstExactMessageTrip(recentExactTrips);
+  if (firstExactTrip && isDuplicateExactMessageTrip(trip.id, recentExactTrips)) {
+    console.log("trip_duplicate_suppressed", JSON.stringify({
+      trip_id: trip.id,
+      first_trip_id: firstExactTrip.id,
+      window_minutes: 5
+    }));
+    return telegram("sendMessage", {
+      chat_id: chatId,
+      text: "تم تجاهل النسخة المطابقة؛ وصلت رسالة بنفس النص خلال آخر 5 دقائق. لم يتم توزيعها مرة ثانية."
     }, env);
   }
 
