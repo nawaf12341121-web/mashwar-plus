@@ -6,7 +6,7 @@ create table if not exists public.madar_message_dedup (
 
 alter table public.madar_message_dedup enable row level security;
 revoke all on table public.madar_message_dedup from anon, authenticated;
-grant select, insert, delete on table public.madar_message_dedup to service_role;
+grant select, insert, update, delete on table public.madar_message_dedup to service_role;
 
 create or replace function public.reserve_madar_message_dedup(p_body_sha256 text)
 returns table (accepted boolean, reserved_at timestamptz)
