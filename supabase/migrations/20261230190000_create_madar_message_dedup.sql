@@ -17,7 +17,25 @@ as $$
 declare
   v_reserved_at timestamptz := clock_timestamp();
 begin
-  if p_body_sha256 !~ '^[0-9a-f]{64}$' then
+  if p_body_sha256 is null or p_body_sha256 !~ '^[0-9a-f]{64}
+    raise exception 'Invalid message digest';
+  end if;
+
+  insert into public.madar_message_dedup as existing (body_sha256, created_at)
+  values (p_body_sha256, v_reserved_at)
+  on conflict (body_sha256) do update
+    set created_at = excluded.created_at
+    where existing.created_at <= v_reserved_at - interval '5 minutes'
+  returning created_at into reserved_at;
+
+  accepted := reserved_at is not null;
+  return next;
+end;
+$$;
+
+revoke all on function public.reserve_madar_message_dedup(text) from public, anon, authenticated;
+grant execute on function public.reserve_madar_message_dedup(text) to service_role;
+ then
     raise exception 'Invalid message digest';
   end if;
 
