@@ -172,7 +172,9 @@ export function classifyCandidateLocal(messageText, sourceCity = null, knownArea
       fromCity = contextualCity;
       fromSource = "message_context";
     }
-    if (to && !toCity) {
+    // Do not assign a mentioned covered city to the destination when the
+    // destination text itself names another (possibly outside-coverage) city.
+    if (to && !toCity && cityMatches(to).includes(contextualCity)) {
       toCity = contextualCity;
       toSource = "message_context";
     }
