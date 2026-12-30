@@ -124,6 +124,7 @@ function toIsoDate(unixSeconds) {
 }
 
 import { classifyTripRequest } from "./trip-filter.js";
+import { reserveExactMessage, releaseExactMessage, cleanupExpiredExactMessages } from "./message-dedup.js";
 
 // Resolve the sender from Telegram's structured fromId peer, never from message.id.
 // Anonymous/channel-signed posts and unresolved identities are rejected (fail closed).
@@ -233,6 +234,14 @@ async function saveIncomingMessage(event) {
     return;
   }
 
+  // Reserve the exact original text globally (across all groups) before queueing.
+  // The database unique key makes concurrent copies race-safe.
+  const reservation = await reserveExactMessage(supabase, text);
+  if (!reservation.accepted) {
+    log("message_ignored_exact_duplicate", { chat_id: chatId, message_id: messageId });
+    return;
+  }
+
   const candidate = {
     source_id: sourceId,
     telegram_message_id: messageId,
@@ -243,7 +252,17 @@ async function saveIncomingMessage(event) {
     message_date: toIsoDate(message.date)
   };
 
-  const queued = await enqueueCandidate(candidate);
+  let queued;
+  try {
+    queued = await enqueueCandidate(candidate);
+  } catch (error) {
+    try {
+      await releaseExactMessage(supabase, reservation);
+    } catch (releaseError) {
+      log("exact_duplicate_reservation_release_failed", { error: String(releaseError?.message || releaseError).slice(0, 180) });
+    }
+    throw error;
+  }
   log("candidate_saved_to_durable_queue", {
     chat_id: chatId,
     message_id: messageId,
@@ -284,6 +303,15 @@ async function cleanupExpiredRawMessages() {
     });
   } catch (error) {
     log("raw_message_cleanup_failed", {
+      error: String(error?.message || error).slice(0, 240)
+    });
+  }
+
+  try {
+    await cleanupExpiredExactMessages(supabase);
+    log("expired_exact_duplicate_keys_cleaned");
+  } catch (error) {
+    log("exact_duplicate_cleanup_failed", {
       error: String(error?.message || error).slice(0, 240)
     });
   }
