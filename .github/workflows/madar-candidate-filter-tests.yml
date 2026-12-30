@@ -1,0 +1,26 @@
+name: Madar candidate filter tests
+
+on:
+  push:
+    branches:
+      - feat/madar-precision-candidate-filter
+  pull_request:
+    branches:
+      - feat/madar-collector
+    paths:
+      - "madar-collector/src/trip-filter.js"
+      - "madar-collector/src/trip-filter.test.js"
+      - ".github/workflows/madar-candidate-filter-tests.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: madar-collector
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm test
