@@ -9,6 +9,20 @@ test("recognizes supported city names in a direct route", () => {
   assert.equal(result.to_city, "الدمام");
 });
 
+test("recognizes Dammam as the origin when the destination is outside coverage", () => {
+  const result = classifyCandidateLocal("احتاج مشوار من الدمام الى الرياض");
+  assert.equal(result.is_clear_customer_request, true);
+  assert.equal(result.from_city, "الدمام");
+  assert.equal(result.to_city, null);
+});
+
+test("recognizes city names surrounded by punctuation and Arabic normalization", () => {
+  const result = classifyCandidateLocal("احتاج مشوار (الدمام)، إلى الخبر!");
+  assert.equal(result.is_clear_customer_request, true);
+  assert.equal(result.from_city, "الدمام");
+  assert.equal(result.to_city, "الخبر");
+});
+
 test("recognizes a direct trip route with a time and no extra request wording", () => {
   const result = classifyCandidateLocal("مشوار من الدمام إلى الخبر الساعة 8 مساءً");
   assert.equal(result.is_clear_customer_request, true);
@@ -253,6 +267,86 @@ test("AI semantic review does not classify a vague message as a trip", async () 
 test("AI semantic review returns null when the AI binding is unavailable", async () => {
   const result = await classifyCandidateWithAI("مشوار من الدمام إلى الخبر", null, [], null);
   assert.equal(result, null);
+});
+
+test("a covered Dammam origin overrides an incorrect AI outside-coverage label", async () => {
+  const ai = {
+    run: async () => ({
+      response: {
+        classification: "customer_request",
+        confidence: 0.96,
+        from_area: null,
+        to_area: null,
+        from_city: null,
+        to_city: null,
+        trip_type: "between_cities",
+        origin_coverage: "outside",
+        origin_city_text: "الدمام"
+      }
+    })
+  };
+  const result = await classifyCandidateWithAI(
+    "احتاج مشوار من الدمام الى الرياض",
+    null,
+    [],
+    ai
+  );
+  assert.equal(result.is_clear_customer_request, true);
+  assert.equal(result.from_city, "الدمام");
+  assert.equal(result.origin_coverage_status, "covered");
+});
+
+test("an explicitly outside Riyadh origin remains outside even when destination is covered", async () => {
+  const ai = {
+    run: async () => ({
+      response: {
+        classification: "customer_request",
+        confidence: 0.96,
+        from_area: null,
+        to_area: null,
+        from_city: null,
+        to_city: "الدمام",
+        trip_type: "between_cities",
+        origin_coverage: "outside",
+        origin_city_text: "الرياض"
+      }
+    })
+  };
+  const result = await classifyCandidateWithAI(
+    "احتاج مشوار من الرياض الى الدمام",
+    null,
+    [],
+    ai
+  );
+  assert.equal(result.is_clear_customer_request, true);
+  assert.equal(result.origin_coverage_status, "outside");
+  assert.equal(result.origin_city_text, "الرياض");
+});
+
+test("a covered destination alone cannot be mistaken for the origin", async () => {
+  const ai = {
+    run: async () => ({
+      response: {
+        classification: "customer_request",
+        confidence: 0.96,
+        from_area: null,
+        to_area: null,
+        from_city: null,
+        to_city: "الدمام",
+        trip_type: "between_cities",
+        origin_coverage: "outside",
+        origin_city_text: "الدمام"
+      }
+    })
+  };
+  const result = await classifyCandidateWithAI(
+    "احتاج مشوار من الرياض الى الدمام",
+    null,
+    [],
+    ai
+  );
+  assert.equal(result.is_clear_customer_request, true);
+  assert.equal(result.origin_coverage_status, "unknown");
 });
 
 // AI review contract tests also run in the branch CI.
