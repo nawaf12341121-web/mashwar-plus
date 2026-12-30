@@ -380,6 +380,9 @@ test("AI semantic prompt includes real false-positive examples and contrasts the
   assert.match(capturedSystemPrompt, /بمشي بعد شوي للمطار الدمام اللي محتاج توصيل معي/);
   assert.match(capturedSystemPrompt, /موجود بحي النور المحتاج مشوار مطار/);
   assert.match(capturedSystemPrompt, /فاضي اللي محتاج توصيل بالخبر/);
+  assert.match(capturedSystemPrompt, /إذا سرد الكاتب خطوطاً أو وجهات يقدم التوصيل بينها بصيغة تقريرية/);
+  assert.match(capturedSystemPrompt, /توصيل من العزيزية إلى البحرين، توصيل من العزيزية إلى مطار الملك فهد بالدمام/);
+  assert.match(capturedSystemPrompt, /أحتاج توصيل من العزيزية إلى مطار الملك فهد، من يقدر يوصلني؟/);
   assert.match(capturedSystemPrompt, /فيه أحد فاضي يوصلني بالخبر/);
   assert.match(capturedSystemPrompt, /محتاج توصيل للمطار/);
   assert.match(capturedSystemPrompt, /محتاج سواق للدمام/);
