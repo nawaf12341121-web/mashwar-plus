@@ -18,7 +18,7 @@ const OUT_OF_SCOPE_SERVICE = /(?:سباك|سباكة|سباكه|كهربائي|�
 const SALE_OR_RENT = /(?:للبيع|بيع\s*مستعمل|حراج|سوم|السوم|للايجار|للإيجار|إيجار\s*سيارة|ايجار\s*سياره|سيارة\s*للبيع|سياره\s*للبيع)/i;
 
 export function classifyTripRequest(messageText) {
-  const text = String(messageText || "").replace(/[\u064B-\u065F\u0670]/g, "").replace(/\s+/g, " ").trim();
+  const text = String(messageText || "").replace(/[\u064B-\u065F\u0670]/g, "").replace(/و{2,}/g, "و").replace(/\s+/g, " ").trim();
   if (!text) return { accepted: false, reason: "empty" };
   if (/فزعة/.test(text)) return { accepted: false, reason: "excluded_fazah" };
   if (INTERNAL_MOVE.test(text)) return { accepted: false, reason: "internal_house_move" };
