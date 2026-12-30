@@ -36,7 +36,7 @@ function getGroundedOriginCityText(messageText, cityText) {
   if (normalizedCity.length < 2) return "";
   // Only a city on the origin side of an explicit route can trigger
   // an outside-coverage rejection; destination mentions do not count.
-  const route = normalizedMessage.match(/(?:^|\\s)من\\s+(.+?)\\s+(?:الى|الي|لل|ل(?=[ء-ي]))\\s*(?:ال)?(.+)$/);
+  const route = normalizedMessage.match(/(?:^|\s)من\s+(.+?)\s+(?:الى|الي|لل|ل(?=[ء-ي]))\s*(?:ال)?(.+)$/);
   if (!route) return "";
   return containsNormalizedPhrase(route[1], normalizedCity) ? String(cityText).trim() : "";
 }
@@ -45,7 +45,7 @@ function cityMatches(value) {
   const found = [];
   for (const [alias, city] of CITY_ALIASES) {
     const normalizedAlias = normalizeTripText(alias);
-    if (new RegExp("(^|\\s)" + normalizedAlias + "($|\\s)").test(value) && !found.includes(city)) found.push(city);
+    if (new RegExp("(^|\s)" + normalizedAlias + "($|\s)").test(value) && !found.includes(city)) found.push(city);
   }
   return found;
 }
@@ -227,7 +227,7 @@ export async function classifyCandidateWithAI(messageText, sourceCity = null, kn
   const relevantAreas = (Array.isArray(knownAreas) ? knownAreas : [])
     .filter(area => {
       const name = normalizeTripText(area?.name);
-      const shortName = name.replace(/^حي\\s+/, "");
+      const shortName = name.replace(/^حي\s+/, "");
       return name && (
         containsNormalizedPhrase(normalizedMessage, name) ||
         (shortName.length >= 3 && containsNormalizedPhrase(normalizedMessage, shortName))
