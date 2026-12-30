@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { classifyTripRequest } from "./trip-filter.js";
 
 const positive = [
-  "🛑نموذج طلب توصيل شهري🛑\n⚡المدينه📍: الخبر\n⚡عدد الاشخاص : 1\n⚡مكان المنزل : حي الشراع\n⚡مكان الدوام : حي الامواج\n⚡ايام العمل : من الاحد إلى الخميس\n⚡ سائقه : شهريا\n⚡ملاحظة : يبعد المكان عن المنزل 8 دقائق\n0566472271",
+  "🛑نموذج طلب توصيل شهري🛑\\n⚡المدينه📍: الخبر\\n⚡عدد الاشخاص : 1\\n⚡مكان المنزل : حي الشراع\\n⚡مكان الدوام : حي الامواج\\n⚡ايام العمل : من الاحد إلى الخميس\\n⚡ سائقه : شهريا\\n⚡ملاحظة : يبعد المكان عن المنزل 8 دقائق\\n0566472271",
   "السلام عليكم عندي ثلاجة وغسالة أبي أحد ينقلها من شقة بالثقبة إلى بيت في العزيزية",
   "محتاج دينا تنقل غرفة نوم ومجلس من حي النور بالدمام إلى حي الراكة بالخبر",
   "أحتاج مندوب يستلم لي طلب من محل في الظهران ويوصله إلى بيتي في الدمام اليوم",
@@ -70,6 +70,20 @@ for (const message of negative) {
     assert.equal(classifyTripRequest(message).accepted, false, classifyTripRequest(message).reason);
   });
 }
+
+test("rejects every message containing Yemen country code", () => {
+  for (const message of [
+    "أحتاج مشوار من الخبر للدمام، تواصل واتساب +967123456789",
+    "تعال واتساب الحين فاضيه ابغا مشوار اتوصل معي وتساب هذا رمز الدوله 00967 123456789",
+    "رقمي +9 6 7 123456789"
+  ]) {
+    assert.deepEqual(classifyTripRequest(message), { accepted: false, reason: "excluded_yemen_country_code" });
+  }
+});
+
+test("does not block a Saudi country code", () => {
+  assert.equal(classifyTripRequest("أحتاج مشوار من الخبر للدمام تواصل +966501234567").accepted, true);
+});
 
 test("does not reject a very short explicit request solely for length", () => {
   assert.equal(classifyTripRequest("من عنده دينا؟").accepted, true);
