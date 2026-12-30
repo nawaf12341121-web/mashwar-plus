@@ -270,6 +270,7 @@ async function reviewAndStoreTrip(candidate, env, ctx) {
     const acceptedByAI = Boolean(
       aiReview &&
       classification === "customer_request" &&
+      aiReview.origin_coverage_status !== "outside" &&
       aiReview.is_clear_customer_request === true &&
       aiReview.is_driver_or_service_ad === false &&
       Number.isFinite(confidence) &&
@@ -279,7 +280,9 @@ async function reviewAndStoreTrip(candidate, env, ctx) {
     const reason = !aiReview
       ? "لم يرجع الذكاء الاصطناعي نتيجة قابلة للاستخدام"
       : classification === "customer_request"
-        ? (acceptedByAI ? "طلب عميل واضح" : "طلب عميل لكن مستوى الثقة أقل من الحد المعتمد")
+        ? (aiReview?.origin_coverage_status === "outside"
+          ? "عميل خارج التغطية — مدينة الانطلاق: " + (aiReview.origin_city_text || "غير محددة")
+          : acceptedByAI ? "طلب عميل واضح" : "طلب عميل لكن مستوى الثقة أقل من الحد المعتمد")
         : classification === "driver_offer"
           ? "إعلان أو عرض خدمة من كابتن"
           : classification === "unrelated"
@@ -883,7 +886,7 @@ async function adminAiLogs(chatId, page, env) {
   const lines = logs.map((r, i) => {
     const label = r.ai_status === "failed" ? "خطأ" :
       r.ai_status !== "completed" ? "نتيجة غير صالحة" :
-      r.ai_classification === "customer_request" ? (r.accepted_by_ai ? "طلب عميل — قبول AI" : "طلب عميل — غير مكتمل") :
+      r.ai_classification === "customer_request" ? (r.reason?.startsWith("عميل خارج التغطية") ? "عميل خارج التغطية" : r.accepted_by_ai ? "طلب عميل — قبول AI" : "طلب عميل — غير مكتمل") :
       r.ai_classification === "driver_offer" ? "إعلان كابتن" :
       r.ai_classification === "unrelated" ? "خارج النطاق" : "غير واضح";
     const date = r.created_at ? new Date(r.created_at).toLocaleString("ar-SA") : "—";
