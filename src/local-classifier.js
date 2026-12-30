@@ -203,7 +203,7 @@ export async function classifyCandidateWithAI(messageText, sourceCity = null, kn
   if (!aiBinding || typeof aiBinding.run !== "function") return null;
 
   const normalizedMessage = normalizeTripText(messageText);
-  if (/(^|\\s)فزعة($|\\s)/.test(normalizedMessage)) {
+  if (normalizedMessage.includes("فزعة")) {
     return { ...rejectResult(false), confidence: 1, ai_classification: "unrelated", ai_usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 } };
   }
   const relevantAreas = (Array.isArray(knownAreas) ? knownAreas : [])
@@ -253,7 +253,7 @@ export async function classifyCandidateWithAI(messageText, sourceCity = null, kn
     "أعد كائن JSON واحداً فقط بلا Markdown أو شرح، وبالمفاتيح التالية كلها: classification, confidence, from_area, to_area, from_city, to_city, trip_type, origin_coverage, origin_city_text.",
     "classification يجب أن تكون واحدة فقط من: customer_request أو driver_offer أو unrelated أو unclear.",
     "origin_coverage واحدة من covered أو outside أو unknown. origin_city_text اسم مدينة الانطلاق كما ورد صراحة في الرسالة فقط أو null. إذا كانت المدينة خارج المدن التسع فاحتفظ باسمها هنا. لا تضع مدينة الوصول في هذا الحقل. confidence رقم بين 0 و1. استخدم null للموقع غير المذكور. trip_type واحدة من: monthly أو daily أو one_time أو within_city أو between_cities أو unknown.",
-    "مثال للشكل المطلوب: {\"classification\":\"customer_request\",\"confidence\":0.95,\"from_area\":null,\"to_area\":\"مدارس الظهران\",\"from_city\":\"الظهران\",\"to_city\":\"الظهران\",\"trip_type\":\"daily\"}."
+    "مثال للشكل المطلوب: {\"classification\":\"customer_request\",\"confidence\":0.95,\"from_area\":null,\"to_area\":null,\"from_city\":null,\"to_city\":null,\"trip_type\":\"unknown\",\"origin_coverage\":\"unknown\",\"origin_city_text\":null}."
   ].join("\n");
 
   const userPrompt = JSON.stringify({
