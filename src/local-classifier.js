@@ -8,6 +8,11 @@ const CITY_ALIASES = [
   ["دمام", "الدمام"], ["خبر", "الخبر"], ["ظهران", "الظهران"],
   ["قطيف", "القطيف"], ["جبيل", "الجبيل"]
 ];
+const OUTSIDE_CITIES = [
+  "الرياض", "جدة", "مكة", "مكة المكرمة", "المدينة", "المدينة المنورة",
+  "ينبع", "الطائف", "أبها", "تبوك", "حائل", "جازان", "نجران", "الباحة",
+  "عرعر", "سكاكا", "بريدة", "عنيزة", "الخرج"
+];
 
 export function normalizeTripText(input) {
   return String(input || "")
@@ -174,7 +179,9 @@ export function classifyCandidateLocal(messageText, sourceCity = null, knownArea
     }
     // Do not assign a mentioned covered city to the destination when the
     // destination text itself names another (possibly outside-coverage) city.
-    if (to && !toCity && cityMatches(to).includes(contextualCity)) {
+    if (to && !toCity &&
+        !OUTSIDE_CITIES.some(city => containsNormalizedPhrase(to, city)) &&
+        (cityMatches(to).includes(contextualCity) || !OUTSIDE_CITIES.some(city => containsNormalizedPhrase(value, city)))) {
       toCity = contextualCity;
       toSource = "message_context";
     }
