@@ -44,8 +44,10 @@ function getGroundedOriginCityText(messageText, cityText) {
 function cityMatches(value) {
   const found = [];
   for (const [alias, city] of CITY_ALIASES) {
-    const normalizedAlias = normalizeTripText(alias);
-    if (new RegExp("(^|\s)" + normalizedAlias + "($|\s)").test(value) && !found.includes(city)) found.push(city);
+    // Use normalized phrase boundaries instead of building a RegExp from a
+    // string. This avoids JavaScript string-escape bugs with \\s and keeps
+    // aliases from matching inside longer words.
+    if (containsNormalizedPhrase(value, alias) && !found.includes(city)) found.push(city);
   }
   return found;
 }
@@ -369,9 +371,12 @@ export async function classifyCandidateWithAI(messageText, sourceCity = null, kn
   if (normalizedFrom && (normalizedFrom.length < 2 || !normalizedMessage.includes(normalizedFrom))) return null;
 
   const mentionedCities = cityMatches(normalizedMessage);
-  let fromCity = CITIES.includes(data.from_city) && mentionedCities.includes(data.from_city) ? data.from_city : null;
+  const groundedOriginCities = cityMatches(groundedOriginCityText);
+  const groundedCoveredOriginCity = groundedOriginCities.find(city => CITIES.includes(city)) || null;
+  let fromCity = groundedCoveredOriginCity ||
+    (CITIES.includes(data.from_city) && mentionedCities.includes(data.from_city) ? data.from_city : null);
   let toCity = CITIES.includes(data.to_city) && mentionedCities.includes(data.to_city) ? data.to_city : null;
-  let fromSource = fromCity ? "ai_explicit" : "unknown";
+  let fromSource = groundedCoveredOriginCity ? "explicit_origin" : fromCity ? "ai_explicit" : "unknown";
   let toSource = toCity ? "ai_explicit" : "unknown";
 
   const fromAreaMatch = matchArea(from, knownAreas);
@@ -386,6 +391,7 @@ export async function classifyCandidateWithAI(messageText, sourceCity = null, kn
   // This overrides an AI mistake that labels a destination city as the origin.
   const verifiedOriginCoverage =
     (fromAreaMatch && CITIES.includes(fromAreaMatch.city)) ||
+    groundedCoveredOriginCity ||
     (fromCity && CITIES.includes(fromCity))
       ? "covered"
       : originCoverage === "outside" && groundedOriginCityText
