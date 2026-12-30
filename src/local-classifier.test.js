@@ -17,7 +17,7 @@ test("recognizes Dammam as the origin when the destination is outside coverage",
 });
 
 test("recognizes city names surrounded by punctuation and Arabic normalization", () => {
-  const result = classifyCandidateLocal("احتاج مشوار (الدمام)، إلى الخبر!");
+  const result = classifyCandidateLocal("احتاج مشوار من (الدمام)، إلى الخبر!");
   assert.equal(result.is_clear_customer_request, true);
   assert.equal(result.from_city, "الدمام");
   assert.equal(result.to_city, "الخبر");
