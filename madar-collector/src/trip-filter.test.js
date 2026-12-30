@@ -10,11 +10,25 @@ const positive = [
   "ابي سواق شهري لدوامي من الخبر للدمام",
   "من فاضي يوصلني",
   "مطلوب سائق، ويفضل معه سيارة ورخصة وإقامة سارية",
-  "أبي أنقل مكيف من بيتي إلى بيت ثاني"
+  "أبي أنقل مكيف من بيتي إلى بيت ثاني",
+  "من عنده دينا ينقل عفش من الدمام للخبر؟",
+  "فيه أحد يقدر يوديني للمطار بكرة؟",
+  "أبغى أحد يستلم لي غرض من المحل ويوصله للبيت",
+  "ممكن توصيل طلب من الخبر إلى الظهران",
+  "أحتاج وانيت لنقل كراتين وأغراض",
+  "من يعرف مندوب يوصل مشتريات؟",
+  "أبي أحد يشيل كنب وثلاجة وينقلها لشقة ثانية",
+  "مطلوب دينا لنقل أثاث من القطيف إلى سيهات",
+  "أحتاج توصيل طالبة من صفوى للجامعة",
+  "لو سمحتوا أبي سواق يوصلني للدوام بشكل يومي",
+  "من يقدر يجيب لي غرض من الدمام للجبيل؟",
+  "توصيل من الخبر إلى الدمام، أحتاج أحد يوصل الطلب",
+  "أحتاج سيارة تنقل أغراض من البيت للمستودع",
+  "أبي أحد يمر يستلم الشحنة ويوصلها لي"
 ];
 for (const message of positive) {
-  test("captures request: " + message.slice(0, 35), () => {
-    assert.equal(classifyTripRequest(message).accepted, true);
+  test("captures in-scope request: " + message.slice(0, 42), () => {
+    assert.equal(classifyTripRequest(message).accepted, true, classifyTripRequest(message).reason);
   });
 }
 
@@ -27,10 +41,23 @@ const negative = [
   "أنصحكم بمكتب توصيل يرسل سواقين محترمين",
   "أحتاج سباك يصلح تسريب المطبخ",
   "عندي مكيف أبي أنقله من غرفة لغرفة داخل البيت",
-  "السلام عليكم ورحمة الله وبركاته"
+  "السلام عليكم ورحمة الله وبركاته",
+  "أنا كابتن متوفر للمشاوير والتوصيل",
+  "عندي دينا جاهزة للنقل والتوصيل",
+  "متوفر توصيل مشاوير داخل الدمام والخبر",
+  "رايح الرياض ومعي مقعد فاضي",
+  "للبيع دينا موديل حديث",
+  "مطلوب كهربائي يصلح إنارة البيت",
+  "أحتاج أحد يساعدني بكرة",
+  "فزعة يا جماعة أبي مشوار للخبر",
+  "أبحث عن مدرس خصوصي للرياضيات"
 ];
 for (const message of negative) {
-  test("rejects unrelated/offer: " + message.slice(0, 35), () => {
-    assert.equal(classifyTripRequest(message).accepted, false);
+  test("rejects out-of-scope/offer: " + message.slice(0, 42), () => {
+    assert.equal(classifyTripRequest(message).accepted, false, classifyTripRequest(message).reason);
   });
 }
+
+test("does not reject a very short explicit request solely for length", () => {
+  assert.equal(classifyTripRequest("من عنده دينا؟").accepted, true);
+});
