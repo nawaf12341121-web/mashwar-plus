@@ -124,6 +124,7 @@ function toIsoDate(unixSeconds) {
 }
 
 import { classifyTripRequest } from "./trip-filter.js";
+import { buildFailedQueuePatch } from "./queue-state.js";
 
 // Resolve the sender from Telegram's structured fromId peer, never from message.id.
 // Anonymous/channel-signed posts and unresolved identities are rejected (fail closed).
@@ -352,12 +353,10 @@ async function processQueueRow(candidate) {
     await supabase(`ingest_queue?id=eq.${encodeURIComponent(candidate.id)}`, {
       method: "PATCH",
       headers: { Prefer: "return=minimal" },
-      body: JSON.stringify({
-        status: "failed",
-        message_text: "",
-        sender_username: null,
-        last_error: "Skipped: original Telegram message is older than 2 hours"
-      })
+      body: JSON.stringify(buildFailedQueuePatch(
+        "Skipped: original Telegram message is older than 2 hours",
+        new Date().toISOString()
+      ))
     });
     log("candidate_skipped_stale", {
       chat_id: candidate.telegram_chat_id,
@@ -411,13 +410,10 @@ async function processQueueRow(candidate) {
       await supabase(`ingest_queue?id=eq.${encodeURIComponent(candidate.id)}`, {
         method: "PATCH",
         headers: { Prefer: "return=minimal" },
-        body: JSON.stringify({
-          status: "failed",
-          processed_at: new Date().toISOString(),
-          message_text: "",
-          sender_username: null,
-          last_error: `Worker rejected candidate: ${rejectionReason}`
-        })
+        body: JSON.stringify(buildFailedQueuePatch(
+          `Worker rejected candidate: ${rejectionReason}`,
+          new Date().toISOString()
+        ))
       });
       log("candidate_rejected", {
         chat_id: candidate.telegram_chat_id,
@@ -432,13 +428,7 @@ async function processQueueRow(candidate) {
       await supabase(`ingest_queue?id=eq.${encodeURIComponent(candidate.id)}`, {
         method: "PATCH",
         headers: { Prefer: "return=minimal" },
-        body: JSON.stringify({
-          status: "failed",
-          processed_at: new Date().toISOString(),
-          message_text: "",
-          sender_username: null,
-          last_error: errorText
-        })
+        body: JSON.stringify(buildFailedQueuePatch(errorText, new Date().toISOString()))
       });
       log("candidate_worker_response_invalid", {
         chat_id: candidate.telegram_chat_id,
@@ -565,8 +555,8 @@ async function main() {
   ready = true;
   log("telegram_connected_read_only", { approved_sources: approvedSources.size });
 
-  // Purge only raw queue rows older than 24h and unlinked raw messages.
-  // Messages referenced by published trips are deliberately retained.
+  // Cleanup removes successful queue rows after 24h, failed rows after 30 days,
+  // and old unlinked raw messages. Pending and reviewable failed rows are retained.
   await cleanupExpiredRawMessages();
   await processPendingQueue();
 
