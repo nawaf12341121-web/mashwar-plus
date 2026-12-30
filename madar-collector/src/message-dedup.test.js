@@ -54,3 +54,21 @@ test("a failed queue insert can release only its own reservation", async () => {
   await releaseExactMessage(db.call.bind(db), reservation);
   assert.equal((await reserveExactMessage(db.call.bind(db), "طلب اختبار")).accepted, true);
 });
+
+test("the same text can be accepted again after five minutes", async () => {
+  const db = createFakeSupabase();
+  const first = await reserveExactMessage(db.call.bind(db), "يتاح توصيل غداً");
+  db.rows.set(first.bodyHash, { createdAt: Date.now() - 5 * 60_000 - 1 });
+  const afterWindow = await reserveExactMessage(db.call.bind(db), "يتاح توصيل غداً");
+  assert.equal(afterWindow.accepted, true);
+});
+
+test("simultaneous identical messages produce one reservation", async () => {
+  const db = createFakeSupabase();
+  const results = await Promise.all([
+    reserveExactMessage(db.call.bind(db), "طلب متكرر بالتزامن"),
+    reserveExactMessage(db.call.bind(db), "طلب متكرر بالتزامن"),
+    reserveExactMessage(db.call.bind(db), "طلب متكرر بالتزامن")
+  ]);
+  assert.equal(results.filter(result => result.accepted).length, 1);
+});
