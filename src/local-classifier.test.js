@@ -9,6 +9,20 @@ test("recognizes supported city names in a direct route", () => {
   assert.equal(result.to_city, "الدمام");
 });
 
+test("recognizes Dammam as the origin when the destination is outside coverage", () => {
+  const result = classifyCandidateLocal("احتاج مشوار من الدمام الى الرياض");
+  assert.equal(result.is_clear_customer_request, true);
+  assert.equal(result.from_city, "الدمام");
+  assert.equal(result.to_city, null);
+});
+
+test("recognizes city names surrounded by punctuation and Arabic normalization", () => {
+  const result = classifyCandidateLocal("احتاج مشوار من (الدمام)، إلى الخبر!");
+  assert.equal(result.is_clear_customer_request, true);
+  assert.equal(result.from_city, "الدمام");
+  assert.equal(result.to_city, "الخبر");
+});
+
 test("recognizes a direct trip route with a time and no extra request wording", () => {
   const result = classifyCandidateLocal("مشوار من الدمام إلى الخبر الساعة 8 مساءً");
   assert.equal(result.is_clear_customer_request, true);
@@ -255,7 +269,126 @@ test("AI semantic review returns null when the AI binding is unavailable", async
   assert.equal(result, null);
 });
 
+test("a covered Dammam origin overrides an incorrect AI outside-coverage label", async () => {
+  const ai = {
+    run: async () => ({
+      response: {
+        classification: "customer_request",
+        confidence: 0.96,
+        from_area: null,
+        to_area: null,
+        from_city: null,
+        to_city: null,
+        trip_type: "between_cities",
+        origin_coverage: "outside",
+        origin_city_text: "الدمام"
+      }
+    })
+  };
+  const result = await classifyCandidateWithAI(
+    "احتاج مشوار من الدمام الى الرياض",
+    null,
+    [],
+    ai
+  );
+  assert.equal(result.is_clear_customer_request, true);
+  assert.equal(result.from_city, "الدمام");
+  assert.equal(result.origin_coverage_status, "covered");
+});
+
+test("an explicitly outside Riyadh origin remains outside even when destination is covered", async () => {
+  const ai = {
+    run: async () => ({
+      response: {
+        classification: "customer_request",
+        confidence: 0.96,
+        from_area: null,
+        to_area: null,
+        from_city: null,
+        to_city: "الدمام",
+        trip_type: "between_cities",
+        origin_coverage: "outside",
+        origin_city_text: "الرياض"
+      }
+    })
+  };
+  const result = await classifyCandidateWithAI(
+    "احتاج مشوار من الرياض الى الدمام",
+    null,
+    [],
+    ai
+  );
+  assert.equal(result.is_clear_customer_request, true);
+  assert.equal(result.origin_coverage_status, "outside");
+  assert.equal(result.origin_city_text, "الرياض");
+});
+
+test("a covered destination alone cannot be mistaken for the origin", async () => {
+  const ai = {
+    run: async () => ({
+      response: {
+        classification: "customer_request",
+        confidence: 0.96,
+        from_area: null,
+        to_area: null,
+        from_city: null,
+        to_city: "الدمام",
+        trip_type: "between_cities",
+        origin_coverage: "outside",
+        origin_city_text: "الدمام"
+      }
+    })
+  };
+  const result = await classifyCandidateWithAI(
+    "احتاج مشوار من الرياض الى الدمام",
+    null,
+    [],
+    ai
+  );
+  assert.equal(result.is_clear_customer_request, true);
+  assert.equal(result.origin_coverage_status, "unknown");
+});
+
 // AI review contract tests also run in the branch CI.
+
+test("AI semantic prompt includes real false-positive examples and contrasts them with customer requests", async () => {
+  let capturedSystemPrompt = "";
+  const ai = {
+    run: async (_model, input) => {
+      capturedSystemPrompt = input.messages.find(message => message.role === "system")?.content || "";
+      return {
+        response: {
+          classification: "driver_offer",
+          confidence: 0.95,
+          from_area: null,
+          to_area: null,
+          from_city: null,
+          to_city: null,
+          trip_type: "unknown"
+        }
+      };
+    }
+  };
+
+  await classifyCandidateWithAI(
+    "بمشي بعد شوي للمطار الدمام اللي محتاج توصيل معي او يبي الدمام يتواصل معي خاص",
+    null,
+    [],
+    ai
+  );
+
+  assert.match(capturedSystemPrompt, /بمشي بعد شوي للمطار الدمام اللي محتاج توصيل معي/);
+  assert.match(capturedSystemPrompt, /موجود بحي النور المحتاج مشوار مطار/);
+  assert.match(capturedSystemPrompt, /فاضي اللي محتاج توصيل بالخبر/);
+  assert.match(capturedSystemPrompt, /فيه أحد فاضي يوصلني بالخبر/);
+  assert.match(capturedSystemPrompt, /محتاج توصيل للمطار/);
+  assert.match(capturedSystemPrompt, /محتاج سواق للدمام/);
+  assert.match(capturedSystemPrompt, /أبي أحد يوصلني للمطار/);
+  assert.match(capturedSystemPrompt, /من عنده دينا/);
+  assert.match(capturedSystemPrompt, /أحتاج مندوب/);
+  assert.match(capturedSystemPrompt, /لا ترفض طلب العميل ولا تحوّله إلى driver_offer لمجرد وجود كلمات محتاج أو توصيل أو المطار/);
+  assert.match(capturedSystemPrompt, /ابحث عن غرفه صغيره او غرفه سواق في حي الجسر/);
+});
 
 
 test("AI semantic review drops an invented destination area", async () => {

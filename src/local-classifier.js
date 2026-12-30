@@ -8,6 +8,11 @@ const CITY_ALIASES = [
   ["دمام", "الدمام"], ["خبر", "الخبر"], ["ظهران", "الظهران"],
   ["قطيف", "القطيف"], ["جبيل", "الجبيل"]
 ];
+const OUTSIDE_CITIES = [
+  "الرياض", "جدة", "مكة", "مكة المكرمة", "المدينة", "المدينة المنورة",
+  "ينبع", "الطائف", "أبها", "تبوك", "حائل", "جازان", "نجران", "الباحة",
+  "عرعر", "سكاكا", "بريدة", "عنيزة", "الخرج"
+];
 
 export function normalizeTripText(input) {
   return String(input || "")
@@ -44,8 +49,10 @@ function getGroundedOriginCityText(messageText, cityText) {
 function cityMatches(value) {
   const found = [];
   for (const [alias, city] of CITY_ALIASES) {
-    const normalizedAlias = normalizeTripText(alias);
-    if (new RegExp("(^|\s)" + normalizedAlias + "($|\s)").test(value) && !found.includes(city)) found.push(city);
+    // Use normalized phrase boundaries instead of building a RegExp from a
+    // string. This avoids JavaScript string-escape bugs with \\s and keeps
+    // aliases from matching inside longer words.
+    if (containsNormalizedPhrase(value, alias) && !found.includes(city)) found.push(city);
   }
   return found;
 }
@@ -170,7 +177,11 @@ export function classifyCandidateLocal(messageText, sourceCity = null, knownArea
       fromCity = contextualCity;
       fromSource = "message_context";
     }
-    if (to && !toCity) {
+    // Do not assign a mentioned covered city to the destination when the
+    // destination text itself names another (possibly outside-coverage) city.
+    if (to && !toCity &&
+        !OUTSIDE_CITIES.some(city => containsNormalizedPhrase(to, city)) &&
+        (cityMatches(to).includes(contextualCity) || !OUTSIDE_CITIES.some(city => containsNormalizedPhrase(value, city)))) {
       toCity = contextualCity;
       toSource = "message_context";
     }
@@ -246,11 +257,22 @@ export async function classifyCandidateWithAI(messageText, sourceCity = null, kn
     "قاعدة حاسمة: عبارات مثل مطلوب سائق، مطلوب سائقة، أحتاج سائق، أبحث عن سائقة، نحتاج أحد يوصل الطلاب، أو من يوفر توصيل = customer_request عندما يكون المقصود أن الكاتب يبحث عمّن ينفذ التوصيل.",
     "مثال customer_request: مطلوب سائقة من سكان حي الشعلة لتوصيل طالب وطالبة إلى مدارسهم في الظهران حي الدوحة، ولديها سيارة خاصة. هذا طلب عميل؛ الكاتب يبحث عن سائقة لتنفيذ التوصيل.",
     "مثال customer_request: أحتاج سائق يوصلني من الخبر إلى الدمام. الكاتب عميل يطلب خدمة.",
+    "أمثلة customer_request قصيرة وواضحة: محتاج توصيل للمطار؛ محتاج سواق للدمام؛ أبي أحد يوصلني للمطار؛ فيه أحد فاضي يوصلني بالخبر؟؛ من عنده دينا؟؛ أحتاج مندوب. في كل مثال الكاتب يطلب من مقدم خدمة آخر أن ينفذ له النقل، حتى لو لم يذكر مدينة الانطلاق أو الوجهة أو الوقت.",
+    "لا ترفض طلب العميل ولا تحوّله إلى driver_offer لمجرد وجود كلمات محتاج أو توصيل أو المطار أو دينا أو مندوب؛ هذه الكلمات تصف الخدمة المطلوبة، والحكم يكون على من سيقدم الخدمة لمن وعلى معنى الجملة كاملة.",
+    "قارن صياغة السؤال: (فيه أحد فاضي يوصلني بالخبر؟) customer_request لأن الكاتب يسأل عن شخص آخر؛ أما (أنا فاضي وأقدر أوصل للخبر، اللي يحتاج يكلمني) driver_offer لأن الكاتب يعرض خدمته بنفسه.",
     "مثال driver_offer: أنا سائقة من حي الشعلة وأوصل الطلاب إلى مدارس الظهران، التواصل خاص. الكاتبة تعرض خدمتها بنفسها.",
     "مثال driver_offer: عندي سيارة وخط يومي من الخبر للدمام وعندي مقاعد. الكاتب يعرض مقاعد/مشواراً للركاب.",
     "لا تخلط بين مواصفات مقدم الخدمة المطلوبة وبين عرض الكاتب للخدمة: عبارة لديها سيارة خاصة، أو يشترط سيارة، أو يفضل سائقة/جنسية معينة، أو يشترط إقامة/رخصة، كلها شروط يضعها العميل للشخص الذي يبحث عنه، ولا تجعل الرسالة driver_offer.",
     "لا تعتبر كلمة مطلوب وحدها دليلاً كافياً؛ افهم ما المطلوب ولماذا. طلب توظيف سائق لوظيفة عامة وليس لتنفيذ مشوار محدد قد يكون unrelated أو unclear.",
     "كلمات خاص، التواصل، متوفر، سيارة، سائق، توصيل لا تحسم التصنيف وحدها. حدّد هل الكاتب يطلب من شخص آخر تنفيذ الخدمة أم يعلن أنه هو سينفذها.",
+    "افهم صيغة الكلام الدارجة التي يعلن فيها الكاتب عن توفره لنقل الآخرين: إذا قال الكاتب إنه بمكان معين أو فاضي/متواجد، ثم خاطب من يحتاج مشواراً أو توصيلاً ودعاه للتواصل معه أو الركوب معه، فهذا driver_offer؛ لأنه يعرض نفسه لتنفيذ الخدمة، حتى لو لم يكتب أنا سائق أو عندي سيارة.",
+    "مثال driver_offer واقعي: بمشي بعد شوي للمطار الدمام اللي محتاج توصيل معي او يبي الدمام يتواصل معي خاص. الكاتب يعلن عن مشواره القادم ويدعو الآخرين للذهاب معه؛ لا تصنفه طلب عميل لمجرد وجود عبارة اللي محتاج توصيل.",
+    "مثال driver_offer واقعي: موجود بحي النور المحتاج مشوار مطار داخل الدمام او للخبر او الجبيل او الاحساء. في هذا السياق الكاتب يعلن وجوده واستعداده لتوصيل من يحتاج؛ هذا عرض خدمة وليس طلباً منه.",
+    "مثال driver_offer واقعي: فاضي اللي محتاج توصيل بالخبر. كلمة فاضي هنا تصف توفر الكاتب نفسه، وعبارة اللي محتاج توصيل تخاطب الركاب المحتملين؛ فهذا عرض كابتن.",
+    "قارن ولا تخلط: فاضي اللي محتاج توصيل بالخبر = driver_offer، أما فيه أحد فاضي يوصلني بالخبر؟ أو فيه أحد متوفر اليوم؟ = customer_request لأن الكاتب يسأل عن شخص آخر ينفذ له الخدمة.",
+    "مثال unrelated واقعي: ابحث عن غرفه صغيره او غرفه سواق في حي الجسر الدفع شهري او كل ثلاثه شهور. هذا بحث عن سكن/غرفة للإيجار وليس طلب سائق أو توصيل؛ كلمة سواق هنا تصف نوع الغرفة ولا تجعل الرسالة مشواراً.",
+    "لا تجعل وجود كلمة مشوار أو توصيل أو سواق وحدها سبباً لقبول الرسالة. اقرأ تركيب الجملة: هل الكاتب يطلب من الآخرين خدمة لنفسه، أم يخبرهم أنه متاح ويعرض عليهم الخدمة، أم يتحدث عن موضوع آخر مثل السكن؟",
+    "لا تجعل وجود كلمة موجود أو فاضي وحدها سبباً للرفض أيضاً؛ إذا قال مثلاً أنا موجود بالخبر وأحتاج أحد يوصلني، فهذا customer_request. القرار يعتمد على علاقة المتحدث بالفعل ومن سيقدم الخدمة لمن.",
     "إذا ذكر أن السائق المطلوب من سكان حي معين، فهذا شرط لسكن السائق وليس بالضرورة نقطة انطلاق المشوار. لا تستخرج منه from_area إلا إذا قال صراحة إن الركوب/الانطلاق من ذلك الحي.",
     "لا تشترط وجود نقطة انطلاق أو وجهة وصول لتحديد نية العميل: إذا كان طلب الخدمة واضحاً حتى لو لم يذكر أي مدينة أو حي أو مسار أو وقت. اترك from_area وto_area وfrom_city وto_city بقيمة null عند عدم ذكرها، ولا ترفض الطلب بسبب نقص التفاصيل.",
     "لا ترفض طلب العميل لمجرد أن رسالته قصيرة أو لا تحتوي على تفاصيل المسار أو الوقت أو المدينة؛ طول الرسالة ونقص التفاصيل لا يعنيان أن النية غير واضحة.",
@@ -358,9 +380,12 @@ export async function classifyCandidateWithAI(messageText, sourceCity = null, kn
   if (normalizedFrom && (normalizedFrom.length < 2 || !normalizedMessage.includes(normalizedFrom))) return null;
 
   const mentionedCities = cityMatches(normalizedMessage);
-  let fromCity = CITIES.includes(data.from_city) && mentionedCities.includes(data.from_city) ? data.from_city : null;
+  const groundedOriginCities = cityMatches(groundedOriginCityText);
+  const groundedCoveredOriginCity = groundedOriginCities.find(city => CITIES.includes(city)) || null;
+  let fromCity = groundedCoveredOriginCity ||
+    (CITIES.includes(data.from_city) && mentionedCities.includes(data.from_city) ? data.from_city : null);
   let toCity = CITIES.includes(data.to_city) && mentionedCities.includes(data.to_city) ? data.to_city : null;
-  let fromSource = fromCity ? "ai_explicit" : "unknown";
+  let fromSource = groundedCoveredOriginCity ? "explicit_origin" : fromCity ? "ai_explicit" : "unknown";
   let toSource = toCity ? "ai_explicit" : "unknown";
 
   const fromAreaMatch = matchArea(from, knownAreas);
@@ -375,6 +400,7 @@ export async function classifyCandidateWithAI(messageText, sourceCity = null, kn
   // This overrides an AI mistake that labels a destination city as the origin.
   const verifiedOriginCoverage =
     (fromAreaMatch && CITIES.includes(fromAreaMatch.city)) ||
+    groundedCoveredOriginCity ||
     (fromCity && CITIES.includes(fromCity))
       ? "covered"
       : originCoverage === "outside" && groundedOriginCityText
